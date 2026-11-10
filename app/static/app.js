@@ -72,3 +72,13 @@
     }, 1000);
   }
 })();
+
+// Switch page: show/hide ports with nothing connected.
+document.querySelectorAll('[data-toggle-unused]').forEach(b => {
+  const label = b.textContent;
+  b.addEventListener('click', () => {
+    const t = document.querySelector('table.ports');
+    t.classList.toggle('hide-unused');
+    b.textContent = t.classList.contains('hide-unused') ? label : 'Hide unused ports';
+  });
+});

@@ -19,3 +19,9 @@
   {% if d.status in ('down', 'warning') %}<div class="tile-why">{{ d.headline }}</div>{% endif %}
 </a>
 {%- endmacro %}
+
+{% macro fix_button(a, device_name='', small=false) -%}
+<a class="btn {{ 'btn-small' if small else 'btn-fix' }}"
+   href="/actions/new?kind={{ a.kind }}&switch_id={{ a.switch_id }}&port={{ a.port|urlencode }}{% if a.vlan %}&vlan={{ a.vlan }}{% endif %}{% if device_name %}&device={{ device_name|urlencode }}{% endif %}">
+  {{ action_kinds[a.kind]['short' if small else 'label'].format(vlan=a.vlan or '') }}{% if not small %} &rarr;{% endif %}</a>
+{%- endmacro %}

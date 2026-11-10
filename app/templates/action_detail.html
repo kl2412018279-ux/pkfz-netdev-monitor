@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Fix #{{ action.id }} · {{ app_name }}{% endblock %}
+{% block content %}
+<a class="muted small" href="/actions">&larr; All fixes</a>
+<h1>{{ action.label }}
+  {% if action.status == 'running' %}<span class="badge st-unknown"><span class="spinner"></span> running</span>
+  {% elif action.status == 'done' %}<span class="badge st-up">done</span>
+  {% else %}<span class="badge st-down">failed</span>{% endif %}</h1>
+<p class="muted">{{ action.switch_name }} port <span class="mono">{{ action.port }}</span>
+  {% if action.device_name %}&middot; for {{ action.device_name }}{% endif %}
+  &middot; approved {{ action.created_at.replace('T', ' ') }}</p>
+
+{% if action.status == 'running' %}
+<div class="callout">Working on it. This page updates by itself.</div>
+{% elif action.status == 'done' %}
+<div class="callout">Done. The switch and the affected devices are re-checked automatically in a moment
+  (a camera that was power-cycled needs 1 to 2 minutes to boot).
+  {% if action.device_name %}See <a href="/devices">the device</a> for the new status.{% endif %}</div>
+{% else %}
+<div class="flash flash-error">The fix did not complete. Read the switch's reply below. If the port was left
+  switched off, the tool already tried to turn it back on. Check the switch page to be sure.</div>
+{% endif %}
+
+<div class="card">
+  <h2>Switch session</h2>
+  <pre class="raw">{{ action.output or action.commands }}</pre>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if action.status == 'running' %}<script>setTimeout(() => location.reload(), 2000);</script>{% endif %}
+{% endblock %}

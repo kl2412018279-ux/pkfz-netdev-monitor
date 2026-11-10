@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Approve fix · {{ app_name }}{% endblock %}
+{% block content %}
+{% if plan.switch is not defined %}
+<div class="flash flash-error">{{ plan.blocked|join(' ') }}</div>
+{% else %}
+<a class="muted small" href="javascript:history.back()">&larr; Back</a>
+<h1>{{ plan.label }}</h1>
+<p class="muted">On <strong>{{ plan.switch.name }}</strong> ({{ plan.switch.ip }}), port <strong class="mono">{{ plan.port }}</strong>
+  {% if device_name %}&middot; to fix <strong>{{ device_name }}</strong>{% endif %}</p>
+
+<div class="grid-2">
+  <div>
+    <div class="card">
+      <h2>What it does</h2>
+      <p>{{ plan.what }}</p>
+      <h2>What you will notice</h2>
+      <p>{{ plan.impact }}</p>
+      {% if plan.affected %}<p><strong>Devices on this port:</strong> {{ plan.affected|join(', ') }}</p>{% endif %}
+      {% for w in plan.warnings %}<div class="callout warn small">{{ w }}</div>{% endfor %}
+    </div>
+
+    {% if plan.blocked %}
+    <div class="card finding sev-down">
+      <h2>This fix cannot be run</h2>
+      <ul>{% for b in plan.blocked %}<li>{{ b }}</li>{% endfor %}</ul>
+      <a class="btn" href="javascript:history.back()">Go back</a>
+    </div>
+    {% else %}
+    <form method="post" action="/actions" class="card stack">
+      {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+      <input type="hidden" name="kind" value="{{ plan.kind }}">
+      <input type="hidden" name="switch_id" value="{{ plan.switch.id }}">
+      <input type="hidden" name="port" value="{{ plan.port }}">
+      <input type="hidden" name="vlan" value="{{ plan.vlan }}">
+      <input type="hidden" name="device_name" value="{{ device_name }}">
+      <label class="check"><input type="checkbox" name="confirm" value="1">
+        <span>I have checked that <strong>{{ plan.port }}</strong> on <strong>{{ plan.switch.name }}</strong> is the
+          right port{% if plan.affected %} ({{ plan.affected|join(', ') }}){% endif %}, and it is OK to interrupt it now.</span></label>
+      <div class="actions">
+        <button class="btn btn-primary" data-busy="Starting&hellip;">Approve and run</button>
+        <a class="btn btn-ghost" href="javascript:history.back()">Cancel</a>
+      </div>
+      <p class="muted small">This is recorded in the Fixes history and the activity log.</p>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Exact switch commands</h2>
+    <p class="small muted">For anyone who wants to check before approving, or type them by hand.</p>
+    <pre class="raw">{% for c in plan.commands %}{{ c }}
+{% endfor %}</pre>
+    {% if plan.switch.demo_scenario %}<p class="small"><span class="tag">DEMO</span> This is a simulated switch: no
+      real commands will be sent.</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
