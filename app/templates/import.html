@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Import · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Import devices from a spreadsheet</h1>
+<div class="grid-2">
+  <div class="card stack">
+    <h2>1. Download the template</h2>
+    <p>Open it in Excel and fill one row per device. Save as <strong>CSV</strong>.</p>
+    <p><a class="btn" href="/import/template.csv">Download template</a>
+       <a class="btn btn-ghost" href="/export/devices.csv">Export current devices</a></p>
+    <h2>2. Upload it</h2>
+    <form method="post" enctype="multipart/form-data" class="stack">
+      <input type="file" name="file" accept=".csv,text/csv" required>
+      <button class="btn btn-primary">Import</button>
+    </form>
+    <p class="muted small">Devices are matched by <strong>name</strong>: an existing name is updated, a new name is added.</p>
+  </div>
+  <div class="card">
+    <h2>Columns</h2>
+    <p class="small">Only <code>name</code> and <code>ip</code> are required.</p>
+    <ul class="small">
+      <li><code>device_type</code>: {% for k in device_types %}<code>{{ k }}</code>{{ ', ' if not loop.last }}{% endfor %}</li>
+      <li><code>uplink_switch</code> / <code>uplink_port</code>: the switch name and port it plugs into</li>
+      <li><code>credential_profile</code>: the name of a profile in <a href="/credentials">Logins</a> (create it first)</li>
+      <li><code>check_ping</code>, <code>check_ssh</code>, <code>check_http</code>, <code>check_rtsp</code>: yes/no
+        (leave empty for the default of that device type)</li>
+      <li>Others: {{ columns|reject('in', ['name','ip','device_type','uplink_switch','uplink_port','credential_profile','check_ping','check_ssh','check_http','check_rtsp'])|join(', ') }}</li>
+    </ul>
+  </div>
+</div>
+{% if report %}
+<div class="card">
+  <h2>Import result</h2>
+  <p><strong>{{ report.added }}</strong> added, <strong>{{ report.updated }}</strong> updated.</p>
+  {% if report.errors %}<div class="flash flash-error"><ul>{% for e in report.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  <a class="btn" href="/">Go to dashboard</a>
+</div>
+{% endif %}
+{% endblock %}

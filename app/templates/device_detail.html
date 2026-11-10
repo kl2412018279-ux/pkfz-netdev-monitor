@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, check_icon, dot %}
+{% block title %}{{ device.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="muted small" href="/devices">&larr; All devices</a>
+    <h1>{{ device.name }} {{ badge(device.status) }}
+      {% if device.demo_scenario %}<span class="tag">DEMO: {{ scenarios.get(device.demo_scenario, '') }}</span>{% endif %}</h1>
+    <div class="muted">{{ device.type_label }}{% if device.vendor %} &middot; {{ device.vendor }} {{ device.model }}{% endif %}
+      {% if device.checked_at %} &middot; checked {{ device.checked_at.replace('T', ' ') }}{% endif %}</div>
+  </div>
+  <div class="actions">
+    <form method="post" action="/devices/{{ device.id }}/check" class="inline">
+      <button class="btn btn-primary" data-busy="Checking&hellip;">Check now</button></form>
+    <a class="btn" href="/devices/{{ device.id }}/edit">Edit</a>
+    <form method="post" action="/devices/{{ device.id }}/delete" class="inline"
+          data-confirm="Delete {{ device.name }}? Its check history will be removed too.">
+      <button class="btn btn-danger">Delete</button></form>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section>
+    {% if latest %}
+    {% for f in latest.diagnosis %}
+    <div class="card finding sev-{{ f.severity }}">
+      <h2>{{ f.title }}</h2>
+      <p>{{ f.cause }}</p>
+      {% if f.steps %}
+      <h3>What to do</h3>
+      <ol class="steps">{% for s in f.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    <div class="card">
+      <h2>Check results</h2>
+      <table class="table checks">
+        {% for r in latest.results %}
+        <tr>
+          <td class="ci-cell">{{ check_icon(r.state) }}</td>
+          <td><strong>{{ r.label }}</strong><div>{{ r.message }}</div>
+            {% if r.technical %}<details><summary class="small muted">Technical details</summary>
+              <code class="small">{{ r.technical }}</code></details>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <div class="card"><p>Not checked yet. Press <strong>Check now</strong>.</p></div>
+    {% endif %}
+
+    {% if children %}
+    <div class="card">
+      <h2>Connected to this switch ({{ children|length }})</h2>
+      <ul class="plain">{% for c in children %}
+        <li>{{ dot(c.status) }} <a href="/devices/{{ c.id }}">{{ c.name }}</a>
+          <span class="muted small">{{ c.ip }}{% if c.uplink_port %} &middot; port {{ c.uplink_port }}{% endif %}</span></li>
+      {% endfor %}</ul>
+    </div>
+    {% endif %}
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>Device information</h2>
+      <dl class="info">
+        <dt>IP address</dt><dd class="mono">{{ device.ip }} <button class="btn btn-small btn-ghost" data-copy="{{ device.ip }}">Copy</button></dd>
+        {% if device.check_http %}<dt>Web page</dt><dd><a href="{{ device.http_scheme }}://{{ device.ip }}:{{ device.http_port }}/"
+            target="_blank" rel="noopener">Open in browser &#8599;</a></dd>{% endif %}
+        <dt>VLAN</dt><dd>{{ device.vlan or '—' }}</dd>
+        <dt>Plugged into</dt><dd>{% if device.uplink_switch %}{{ device.uplink_switch }}{% if device.uplink_port %}, port {{ device.uplink_port }}{% endif %}{% else %}—{% endif %}</dd>
+        <dt>Location</dt><dd>{{ device.location or '—' }}</dd>
+        <dt>MAC address</dt><dd class="mono">{{ device.mac or '—' }}</dd>
+        <dt>Login</dt><dd>
+          {% if device.credential_id %}
+            {{ device.credential_name }}
+            <button class="btn btn-small btn-ghost" data-reveal="{{ device.credential_id }}">Show username &amp; password</button>
+            <div class="reveal" id="reveal-{{ device.credential_id }}"></div>
+          {% else %}<span class="muted">None linked</span>{% endif %}</dd>
+        {% if device.notes %}<dt>Notes</dt><dd class="prewrap">{{ device.notes }}</dd>{% endif %}
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>Recent history</h2>
+      <table class="table compact">
+        {% for h in history %}
+        <tr><td class="nowrap small">{{ h.checked_at.replace('T', ' ') }}</td><td>{{ badge(h.status) }}</td>
+          <td class="small">{{ h.headline }}</td></tr>
+        {% else %}<tr><td class="muted">No history yet.</td></tr>{% endfor %}
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

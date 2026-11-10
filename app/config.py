@@ -1,0 +1,48 @@
+"""Application settings. Override with environment variables if needed."""
+
+import os
+from pathlib import Path
+
+APP_NAME = "PKFZ Network Monitor"
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("PKFZ_DATA_DIR", BASE_DIR / "data"))
+DB_PATH = DATA_DIR / "monitor.db"
+
+# Bound to localhost only: the app holds device passwords and must never be
+# reachable from the rest of the network.
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("PKFZ_PORT", "8470"))
+
+DEFAULT_CHECK_INTERVAL = 60  # seconds between automatic check rounds
+MIN_CHECK_INTERVAL = 15
+MAX_PARALLEL_CHECKS = 32
+HISTORY_KEEP_PER_DEVICE = 500
+
+DEVICE_TYPES = {
+    "core_switch": "Core switch",
+    "access_switch": "Access switch",
+    "switch": "Switch",
+    "ip_camera": "IP camera (CCTV)",
+    "nvr": "NVR (network video recorder)",
+    "dvr": "DVR (analog video recorder)",
+    "router": "Router / firewall",
+    "server": "Server / PC",
+    "other": "Other",
+}
+
+SWITCH_TYPES = {"core_switch", "access_switch", "switch"}
+VIDEO_TYPES = {"ip_camera", "nvr", "dvr"}
+
+# Sensible default checks for each device type (ping, ssh, http, rtsp).
+DEFAULT_CHECKS = {
+    "core_switch": (1, 1, 0, 0),
+    "access_switch": (1, 1, 0, 0),
+    "switch": (1, 1, 0, 0),
+    "ip_camera": (1, 0, 1, 1),
+    "nvr": (1, 0, 1, 1),
+    "dvr": (1, 0, 1, 1),
+    "router": (1, 1, 1, 0),
+    "server": (1, 0, 0, 0),
+    "other": (1, 0, 0, 0),
+}

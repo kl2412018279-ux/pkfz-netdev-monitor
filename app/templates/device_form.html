@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ device.name if device_id else 'Add device' }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ 'Edit ' ~ device.name if device_id else 'Add a device' }}</h1>
+{% if errors %}<div class="flash flash-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" class="card form-grid" id="device-form">
+  <fieldset>
+    <legend>What is it?</legend>
+    <label>Type
+      <select name="device_type" id="device_type">
+        {% for key, label in device_types.items() %}
+        <option value="{{ key }}" {{ 'selected' if device.device_type == key }}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+    <label>Name <input name="name" value="{{ device.name }}" required placeholder="e.g. CAM-GATE-A-01"></label>
+    <label>IP address <input name="ip" value="{{ device.ip }}" required placeholder="e.g. 192.168.20.101" class="mono"></label>
+    <label>Vendor <input name="vendor" value="{{ device.vendor }}" placeholder="Huawei, Hikvision, Dahua&hellip;"></label>
+    <label>Model <input name="model" value="{{ device.model }}" placeholder="e.g. S5300"></label>
+    <label>MAC address <span class="hint">optional</span><input name="mac" value="{{ device.mac }}" class="mono"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Where is it?</legend>
+    <label>Plugged into switch
+      <select name="uplink_switch">
+        <option value="">— not linked —</option>
+        {% for s in switches %}<option value="{{ s }}" {{ 'selected' if device.uplink_switch == s }}>{{ s }}</option>{% endfor %}
+        {% if device.uplink_switch and device.uplink_switch not in switches %}
+        <option value="{{ device.uplink_switch }}" selected>{{ device.uplink_switch }} (not found)</option>{% endif %}
+      </select>
+      <span class="hint">Used to tell "camera broken" apart from "switch broken".</span></label>
+    <label>Switch port <input name="uplink_port" value="{{ device.uplink_port }}" placeholder="e.g. GE0/0/7"></label>
+    <label>VLAN <input name="vlan" value="{{ device.vlan }}" placeholder="e.g. 20"></label>
+    <label>Physical location <input name="location" value="{{ device.location }}" placeholder="e.g. Gate A, pole 3"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Login</legend>
+    <label>Username / password profile
+      <select name="credential_id">
+        <option value="">— none —</option>
+        {% for c in credentials %}<option value="{{ c.id }}" {{ 'selected' if device.credential_id == c.id }}>{{ c.name }} ({{ c.username }})</option>{% endfor %}
+      </select>
+      <span class="hint">Devices that share a password can share one profile. <a href="/credentials">Manage logins</a></span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>What to check</legend>
+    <label class="check"><input type="checkbox" name="check_ping" {{ 'checked' if device.check_ping }}>
+      <span><strong>Ping</strong>: is the device on the network?</span></label>
+    <label class="check"><input type="checkbox" name="check_ssh" {{ 'checked' if device.check_ssh }}>
+      <span><strong>SSH login</strong>: can we log in to manage it? (switches)</span></label>
+    <label class="check"><input type="checkbox" name="check_http" {{ 'checked' if device.check_http }}>
+      <span><strong>Web page</strong>: does its web interface open?</span></label>
+    <label class="check"><input type="checkbox" name="check_rtsp" {{ 'checked' if device.check_rtsp }}>
+      <span><strong>Video stream</strong>: is the camera/recorder serving video? (RTSP)</span></label>
+    <details>
+      <summary>Advanced: ports</summary>
+      <div class="row">
+        <label>SSH port <input type="number" name="ssh_port" value="{{ device.ssh_port }}" min="1" max="65535"></label>
+        <label>Web <select name="http_scheme"><option value="http" {{ 'selected' if device.http_scheme == 'http' }}>http</option>
+          <option value="https" {{ 'selected' if device.http_scheme == 'https' }}>https</option></select></label>
+        <label>Web port <input type="number" name="http_port" value="{{ device.http_port }}" min="1" max="65535"></label>
+        <label>RTSP port <input type="number" name="rtsp_port" value="{{ device.rtsp_port }}" min="1" max="65535"></label>
+      </div>
+    </details>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if device.enabled }}>
+      <span><strong>Monitoring on</strong> (untick to pause this device)</span></label>
+    {% if device.demo_scenario %}
+    <label>Demo scenario <select name="demo_scenario">
+      {% for k, v in scenarios.items() %}<option value="{{ k }}" {{ 'selected' if device.demo_scenario == k }}>{{ v }}</option>{% endfor %}
+    </select><span class="hint">Simulated device: pick a problem to see how it is diagnosed.</span></label>
+    {% endif %}
+  </fieldset>
+
+  <fieldset class="full">
+    <label>Notes <textarea name="notes" rows="3" placeholder="Anything useful: who installed it, known issues&hellip;">{{ device.notes }}</textarea></label>
+  </fieldset>
+
+  <div class="full actions">
+    <button class="btn btn-primary" data-busy="Saving and checking&hellip;">Save</button>
+    <a class="btn btn-ghost" href="{{ '/devices/' ~ device_id if device_id else '/devices' }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Suggest sensible checks when the type changes on a new device.
+  const defaults = {
+    core_switch: [1,1,0,0], access_switch: [1,1,0,0], switch: [1,1,0,0], ip_camera: [1,0,1,1], nvr: [1,0,1,1],
+    dvr: [1,0,1,1], router: [1,1,1,0], server: [1,0,0,0], other: [1,0,0,0]};
+  {% if not device_id %}
+  document.getElementById('device_type').addEventListener('change', e => {
+    const d = defaults[e.target.value] || [1,0,0,0];
+    ['check_ping','check_ssh','check_http','check_rtsp'].forEach((n, i) =>
+      document.querySelector(`[name=${n}]`).checked = !!d[i]);
+  });
+  {% endif %}
+</script>
+{% endblock %}

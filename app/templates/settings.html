@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="grid-2">
+  <div>
+    <form method="post" action="/settings/interval" class="card stack">
+      <h2>Check frequency</h2>
+      <label>Check every device every <input type="number" name="interval" value="{{ interval }}"
+             min="{{ min_interval }}" max="3600" class="short"> seconds</label>
+      <button class="btn">Save</button>
+    </form>
+
+    <div class="card stack">
+      <h2>Demo devices</h2>
+      <p class="small">A simulated network (2 core switches, 3 access switches, 23 cameras, an NVR and a DVR) with
+        typical faults, so you can see how problems are explained. No real network traffic is sent.</p>
+      {% if has_demo %}
+      <form method="post" action="/settings/demo/remove" data-confirm="Remove all demo devices?">
+        <button class="btn btn-danger">Remove demo devices</button></form>
+      {% else %}
+      <form method="post" action="/settings/demo/load"><button class="btn">Load demo devices</button></form>
+      {% endif %}
+    </div>
+
+    <form method="post" action="/settings/password" class="card stack">
+      <h2>Change master password</h2>
+      <label>Current <input type="password" name="old" required autocomplete="current-password"></label>
+      <label>New <input type="password" name="new" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+      <label>New again <input type="password" name="confirm" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+      <button class="btn">Change</button>
+    </form>
+
+    <div class="card small">
+      <h2>About</h2>
+      <p>{{ app_name }} v{{ version }}<br>Data folder: <code>{{ data_dir }}</code><br>
+        Back up this folder to keep your devices and logins. Without the master password the logins inside it
+        cannot be read.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Activity log</h2>
+    <table class="table compact small">
+      <thead><tr><th>When</th><th>What</th><th>Detail</th></tr></thead>
+      {% for a in audit %}
+      <tr><td class="nowrap">{{ a.at.replace('T', ' ') }}</td><td>{{ a.action.replace('_', ' ') }}</td><td>{{ a.detail }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}
