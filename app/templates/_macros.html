@@ -1,0 +1,21 @@
+{% macro badge(status) -%}
+<span class="badge st-{{ status }}">{{ status_labels.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro dot(status) -%}<span class="dot st-{{ status }}" title="{{ status_labels.get(status, status) }}"></span>{%- endmacro %}
+
+{% macro check_icon(state) -%}
+{% if state == 'ok' %}<span class="ci ci-ok" title="OK">&#10003;</span>
+{% elif state == 'warn' %}<span class="ci ci-warn" title="Warning">!</span>
+{% elif state == 'skipped' %}<span class="ci ci-skip" title="Not tested">&ndash;</span>
+{% else %}<span class="ci ci-fail" title="Failed">&#10007;</span>{% endif %}
+{%- endmacro %}
+
+{% macro tile(d) -%}
+<a class="tile st-border-{{ d.status }}" href="/devices/{{ d.id }}" title="{{ d.headline or '' }}">
+  <div class="tile-head">{{ dot(d.status) }} <strong>{{ d.name }}</strong>
+    {% if d.demo_scenario %}<span class="tag">DEMO</span>{% endif %}</div>
+  <div class="muted small">{{ d.ip }}{% if d.uplink_port %} &middot; {{ d.uplink_port }}{% endif %}</div>
+  {% if d.status in ('down', 'warning') %}<div class="tile-why">{{ d.headline }}</div>{% endif %}
+</a>
+{%- endmacro %}

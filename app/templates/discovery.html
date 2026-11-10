@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Discovery · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Discovery: find devices on the network</h1>
+<p class="muted">Don't know a device's IP address? Scan a network range. Every address is pinged and checked for
+  common ports ({% for p, n in ports.items() %}{{ p }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}),
+  then the tool guesses what each device is.</p>
+
+<form method="post" action="/discovery" class="card row">
+  <label class="grow">Network range
+    <input name="network" value="{{ network or (job.network if job else '') }}" required class="mono"
+           placeholder="e.g. 192.168.20.0/24">
+    <span class="hint">"/24" means the 254 addresses from .1 to .254. Ask for the camera VLAN's range, or use your
+      laptop's own (run <code>ipconfig</code> in Command Prompt to see it).</span></label>
+  <button class="btn btn-primary">Start scan</button>
+</form>
+{% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+<div class="callout small">Only scan networks you are allowed to. A full /24 scan takes about 30 to 60 seconds.
+  It only reaches VLANs your laptop can route to.</div>
+
+{% if job %}
+<div class="card" id="job" data-job="{{ job.id }}" data-status="{{ job.status }}">
+  {% if job.status == 'running' %}
+  <h2><span class="spinner"></span> Scanning {{ job.network }}&hellip;</h2>
+  <progress max="{{ job.total }}" value="{{ job.done }}" id="job-progress"></progress>
+  <p class="muted small" id="job-text">{{ job.done }} of {{ job.total }} addresses checked</p>
+  {% elif job.status == 'error' %}
+  <div class="flash flash-error">The scan failed: {{ job.error }}</div>
+  {% else %}
+  <h2>Found {{ job.results|length }} device(s) on {{ job.network }}</h2>
+  {% if job.results %}
+  <form method="post" action="/discovery/add">
+    <input type="hidden" name="job" value="{{ job.id }}">
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th><input type="checkbox" data-check-all="ip"></th><th>IP</th><th>Looks like</th><th>Vendor</th>
+        <th>MAC</th><th>Open ports</th><th>Web page title</th></tr></thead>
+      <tbody>
+      {% for h in job.results %}
+      <tr>
+        <td>{% if h.known %}<span class="muted small">already added</span>{% else %}
+          <input type="checkbox" name="ip" value="{{ h.ip }}">{% endif %}</td>
+        <td class="mono">{{ h.ip }}{% if h.known %}<div class="small">{{ h.known }}</div>{% endif %}</td>
+        <td>{{ device_types.get(h.guess, h.guess) }}</td>
+        <td>{{ h.vendor or '?' }}</td>
+        <td class="mono small">{{ h.mac or '' }}</td>
+        <td class="small">{{ h.port_names|join(', ') or ('ping only' if h.ping else '') }}</td>
+        <td class="small">{{ h.title }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button class="btn btn-primary">Add selected devices</button>
+    <span class="muted small">You can rename them and set their switch port afterwards.</span>
+  </form>
+  {% else %}
+  <p>Nothing answered. Check that your laptop is plugged into the right network/VLAN, and that the range is correct.</p>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

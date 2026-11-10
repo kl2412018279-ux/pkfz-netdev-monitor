@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% set bare = true %}
+{% block title %}Unlock · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="card center-card">
+  <img src="/static/icon.svg" alt="" width="48" height="48">
+  <h1>{{ app_name }}</h1>
+  <p class="muted">Enter your master password to open the monitor.</p>
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+  <form method="post" class="stack">
+    <label>Master password <input type="password" name="password" required autofocus
+           autocomplete="current-password"></label>
+    <button class="btn btn-primary">Unlock</button>
+  </form>
+</div>
+{% endblock %}

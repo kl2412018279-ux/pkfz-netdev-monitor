@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge %}
+{% block title %}Devices · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Devices <span class="muted">({{ devices|length }})</span></h1>
+  <div>
+    <a class="btn btn-primary" href="/devices/new">+ Add device</a>
+    <a class="btn" href="/export/devices.csv">Export to Excel (CSV)</a>
+  </div>
+</div>
+<input type="search" class="filter" placeholder="Search by name, IP, location, switch&hellip;" data-filter="#devtable">
+<div class="card table-wrap">
+<table id="devtable" class="table">
+  <thead><tr><th>Status</th><th>Name</th><th>Type</th><th>IP</th><th>VLAN</th><th>Switch / port</th>
+    <th>Location</th><th>Login</th></tr></thead>
+  <tbody>
+  {% for d in devices %}
+  <tr class="row-link" data-href="/devices/{{ d.id }}">
+    <td>{{ badge(d.status) }}</td>
+    <td><a href="/devices/{{ d.id }}"><strong>{{ d.name }}</strong></a>{% if d.demo_scenario %} <span class="tag">DEMO</span>{% endif %}</td>
+    <td>{{ d.type_label }}</td>
+    <td class="mono">{{ d.ip }}</td>
+    <td>{{ d.vlan }}</td>
+    <td>{{ d.uplink_switch }}{% if d.uplink_port %} / {{ d.uplink_port }}{% endif %}</td>
+    <td>{{ d.location }}</td>
+    <td>{{ d.credential_name or '' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No devices yet. <a href="/devices/new">Add one</a>, <a href="/discovery">scan</a>
+    or <a href="/import">import</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

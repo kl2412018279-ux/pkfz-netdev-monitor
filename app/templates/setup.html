@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% set bare = true %}
+{% block title %}Welcome · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="card center-card">
+  <img src="/static/icon.svg" alt="" width="48" height="48">
+  <h1>Welcome</h1>
+  <p>First, create a <strong>master password</strong>. It locks the encrypted list of device usernames and
+     passwords stored on this laptop.</p>
+  <div class="callout warn">Write it down somewhere safe. <strong>If you forget it, the saved device passwords
+     cannot be recovered</strong>. That is what keeps them safe if this laptop is lost.</div>
+  {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+  <form method="post" class="stack">
+    <label>Master password <input type="password" name="password" minlength="{{ min_len }}" required autofocus
+           autocomplete="new-password"></label>
+    <label>Type it again <input type="password" name="confirm" minlength="{{ min_len }}" required
+           autocomplete="new-password"></label>
+    <button class="btn btn-primary">Create and start</button>
+  </form>
+</div>
+{% endblock %}

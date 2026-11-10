@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn>=0.29
+jinja2>=3.1
+python-multipart>=0.0.9
+cryptography>=42
+# paramiko 4+ removed the older SSH algorithms (diffie-hellman-group1/14-sha1,
+# ssh-rsa) that Huawei S5300 switches on older firmware still rely on.
+paramiko>=3.4,<4
