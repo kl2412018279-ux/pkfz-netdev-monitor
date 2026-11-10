@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, check_icon, dot %}
+{% from "_macros.html" import badge, check_icon, dot, fix_button %}
 {% block title %}{{ device.name }} · {{ app_name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -31,6 +31,12 @@
       <h3>What to do</h3>
       <ol class="steps">{% for s in f.steps %}<li>{{ s }}</li>{% endfor %}</ol>
       {% endif %}
+      {% if f.actions %}
+      <div class="fix-box">
+        <div class="small"><strong>Suggested fix.</strong> Nothing runs until you review it and approve it on the next page.</div>
+        <div class="actions">{% for a in f.actions %}{{ fix_button(a, device.name) }}{% endfor %}</div>
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
 
@@ -49,6 +55,76 @@
     </div>
     {% else %}
     <div class="card"><p>Not checked yet. Press <strong>Check now</strong>.</p></div>
+    {% endif %}
+
+    {% if device.device_type in switch_types %}
+    <div class="card">
+      <div class="page-head">
+        <h2>Switch ports</h2>
+        {% if collectable %}
+        <form method="post" action="/devices/{{ device.id }}/read-switch" class="inline">
+          <button class="btn btn-small" data-busy="Reading&hellip;">Read switch now</button></form>
+        {% endif %}
+      </div>
+      {% if not collectable %}
+      <p class="muted small">To see ports, VLANs, PoE and connected devices, set the vendor to Huawei (or leave it
+        empty) and link a login to this switch.</p>
+      {% elif not switch %}
+      <p class="muted small">Not read yet. Press <strong>Read switch now</strong>. Switches are read automatically
+        every few minutes.</p>
+      {% else %}
+      {% set snap = switch.snap %}
+      <p class="small">
+        {% if snap.data.version and snap.data.version.model %}<strong>{{ snap.data.version.model }}</strong>
+          &middot; up {{ snap.data.version.uptime }}{% endif %}
+        &middot; last read {{ snap.collected_at.replace('T', ' ') }}
+        {% if not snap.ok %}<br><span class="flash-error inline-flash">Last read failed: {{ snap.error }}
+          {% if snap.data.ports %}Showing the last good data.{% endif %}</span>{% endif %}
+      </p>
+      {% if snap.data.warnings %}{% for w in snap.data.warnings %}<div class="flash flash-error">{{ w }}</div>{% endfor %}{% endif %}
+      <div class="table-wrap">
+      <table class="table compact small ports hide-unused">
+        <thead><tr><th>Port</th><th>Link</th><th>VLAN</th><th>PoE</th><th>Errors</th><th>Connected</th><th>Fix</th></tr></thead>
+        <tbody>
+        {% for r in switch.rows %}
+        {% set unused = r.phy != 'up' and not r.admin_down and not r.recorded and not r.in_errors %}
+        <tr class="{{ 'port-off' if r.phy != 'up' }} {{ 'port-unused' if unused }}">
+          <td class="mono nowrap">{{ r.short }}</td>
+          <td class="nowrap">{% if r.admin_down %}<span class="badge st-warning">switched off</span>
+            {% elif r.phy == 'up' %}<span class="badge st-up">up</span>{% else %}<span class="badge st-unknown">no link</span>{% endif %}</td>
+          <td class="nowrap">{{ r.pvid }}{% if r.link_type and r.link_type != 'access' %} <span class="muted">({{ r.link_type }})</span>{% endif %}</td>
+          <td class="nowrap">{% if r.poe_power is none %}<span class="muted">&ndash;</span>{% else %}{{ r.poe_power }}{% if r.poe_status %} <span class="muted">{{ r.poe_status }}</span>{% endif %}{% endif %}</td>
+          <td>{% if r.in_errors %}<span class="{{ 'err' if (r.error_delta or 0) > 0 or r.in_errors > 1000 }}">{{ r.in_errors }}</span>{% if r.error_delta %} <span class="muted">(+{{ r.error_delta }})</span>{% endif %}{% else %}<span class="muted">0</span>{% endif %}</td>
+          <td>
+            {% if r.lldp %}Switch <strong>{{ r.lldp.neighbor }}</strong> {{ r.lldp.neighbor_port }}<br>{% endif %}
+            {% if r.uplink and not r.lldp %}<span class="muted">uplink / many devices</span><br>{% endif %}
+            {% if not r.uplink %}{{ r.seen|join(', ') }}{% endif %}
+            {% for d in r.recorded if d.name not in r.seen and not r.uplink %}
+              <span class="muted">expected: <a href="/devices/{{ d.id }}">{{ d.name }}</a></span>{% endfor %}
+          </td>
+          <td class="nowrap">
+            {% if not r.uplink and switch.fresh %}
+              {% if r.admin_down %}{{ fix_button({'kind': 'port_enable', 'switch_id': device.id, 'port': r.short}, small=true) }}
+              {% elif r.phy == 'up' %}
+                {% if r.poe_power == 'on' %}{{ fix_button({'kind': 'poe_cycle', 'switch_id': device.id, 'port': r.short}, small=true) }}{% endif %}
+                {{ fix_button({'kind': 'port_bounce', 'switch_id': device.id, 'port': r.short}, small=true) }}
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% set n_unused = switch.rows|selectattr('phy', 'ne', 'up')|rejectattr('admin_down')|rejectattr('recorded')|rejectattr('in_errors')|list|length %}
+      {% if n_unused %}<button type="button" class="btn btn-small btn-ghost" data-toggle-unused>Show {{ n_unused }} unused ports</button>{% endif %}
+      {% if snap.raw %}
+      <details><summary class="small muted">Raw switch output (for experts, or to send for troubleshooting)</summary>
+        {% for k, v in snap.raw.items() %}<h3 class="small">{{ k }}</h3><pre class="raw">{{ v }}</pre>{% endfor %}
+      </details>
+      {% endif %}
+      {% endif %}
+    </div>
     {% endif %}
 
     {% if children %}

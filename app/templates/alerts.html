@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Alerts · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Email alerts</h1>
+<p class="muted">Get an email when a device goes down, and another when it recovers. To avoid spam, a device
+  must fail several checks in a row first, and devices that are down only because their switch is down are listed
+  under that switch in a single email.</p>
+{% if errors %}<div class="flash flash-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="grid-2">
+  <form method="post" action="/alerts" class="card form-grid">
+    <fieldset class="full">
+      <label class="check"><input type="checkbox" name="alert_enabled" {{ 'checked' if cfg.alert_enabled in ('1', 'on') }}>
+        <span><strong>Send email alerts</strong></span></label>
+      <label>Send alerts to <input name="alert_to" value="{{ cfg.alert_to }}" placeholder="you@example.com, boss@example.com">
+        <span class="hint">One or more addresses, separated by commas.</span></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sending account</legend>
+      <label>Email account that sends the alerts <input name="smtp_user" value="{{ cfg.smtp_user }}" autocomplete="off"
+             placeholder="e.g. yourname@gmail.com"></label>
+      <label>App password <input type="password" name="smtp_password" autocomplete="new-password"
+             placeholder="{{ 'Saved. Leave empty to keep it' if cfg.has_password else '16-letter Gmail app password' }}">
+        <span class="hint">Stored encrypted. For Gmail this is an <strong>App Password</strong>, not your normal password (see the box on the right).</span></label>
+      <details>
+        <summary class="small">Mail server (already set for Gmail)</summary>
+        <div class="stack">
+          <label>Server <input name="smtp_host" value="{{ cfg.smtp_host }}"></label>
+          <div class="row">
+            <label>Port <input type="number" name="smtp_port" value="{{ cfg.smtp_port }}" class="short"></label>
+            <label>Security <select name="smtp_security">
+              {% for k, v in [('starttls', 'STARTTLS (587)'), ('ssl', 'SSL (465)'), ('none', 'None')] %}
+              <option value="{{ k }}" {{ 'selected' if cfg.smtp_security == k }}>{{ v }}</option>{% endfor %}</select></label>
+          </div>
+        </div>
+      </details>
+    </fieldset>
+
+    <fieldset>
+      <legend>When to send</legend>
+      <label>Alert after <input type="number" name="alert_after" value="{{ cfg.alert_after }}" min="1" max="10" class="short">
+        failed checks in a row <span class="hint">2 means a device must be down for about 2 minutes. This avoids alerts for short blips.</span></label>
+      <label class="check"><input type="checkbox" name="alert_warnings" {{ 'checked' if cfg.alert_warnings in ('1', 'on') }}>
+        <span>Also alert on warnings (unstable cable, password changed&hellip;)</span></label>
+      <label class="check"><input type="checkbox" name="alert_recovery" {{ 'checked' if cfg.alert_recovery in ('1', 'on') }}>
+        <span>Email when a device recovers</span></label>
+      <label class="check"><input type="checkbox" name="alert_demo" {{ 'checked' if cfg.alert_demo in ('1', 'on') }}>
+        <span>Include demo devices (to try it out)</span></label>
+    </fieldset>
+
+    <div class="full actions"><button class="btn btn-primary">Save</button></div>
+  </form>
+
+  <div>
+    <div class="card small">
+      <h2>Setting up Gmail (one time)</h2>
+      <ol class="steps">
+        <li>Sign in to the Gmail account that will <em>send</em> the alerts (it can be the same address that receives them).</li>
+        <li>Open <strong>Google Account &rarr; Security</strong> and turn on <strong>2-Step Verification</strong>.</li>
+        <li>Search for <strong>App passwords</strong> in your Google Account, create one named "PKFZ Monitor", and copy the 16 letters.</li>
+        <li>Enter that Gmail address and the 16 letters here, save, then press <strong>Send test email</strong>.</li>
+      </ol>
+      <p class="muted">The laptop needs internet access to send email. If the company network blocks it, the test
+        email will say so.</p>
+      <form method="post" action="/alerts/test"><button class="btn" data-busy="Sending&hellip;">Send test email</button></form>
+    </div>
+
+    <div class="card">
+      <h2>Recent emails</h2>
+      <table class="table compact small">
+        {% for a in log %}
+        <tr><td class="nowrap">{{ a.at.replace('T', ' ') }}</td>
+          <td>{% if a.ok %}<span class="badge st-up">sent</span>{% else %}<span class="badge st-down">failed</span>{% endif %}</td>
+          <td>{{ a.subject }}{% if a.error %}<div class="muted">{{ a.error }}</div>{% endif %}</td></tr>
+        {% else %}<tr><td class="muted">No emails sent yet.</td></tr>{% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

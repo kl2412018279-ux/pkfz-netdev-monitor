@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, config, csvio, db, demo, discovery, repo
+from . import __version__, actions, alerts, config, csvio, db, demo, discovery, repo, switchdata
 from .demo import SCENARIOS
 from .monitor import get_interval, monitor
 from .vault import MIN_PASSWORD_LENGTH, vault
@@ -46,7 +46,8 @@ app = FastAPI(title=config.APP_NAME, version=__version__, lifespan=lifespan, doc
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 templates.env.globals.update(app_name=config.APP_NAME, version=__version__, device_types=config.DEVICE_TYPES,
-                             status_labels=STATUS_LABELS, scenarios=SCENARIOS)
+                             status_labels=STATUS_LABELS, scenarios=SCENARIOS, action_kinds=actions.KINDS,
+                             switch_types=config.SWITCH_TYPES)
 
 
 # ---------------------------------------------------------------------------
@@ -231,8 +232,9 @@ def dashboard_partial(request: Request):
 
 @app.post("/check-all")
 def check_all():
-    monitor.trigger()
-    return flash_redirect("/", "Checking every device now. Results appear in a few seconds.")
+    monitor.trigger(read_switches=True)
+    return flash_redirect("/", "Checking every device (and reading the switches) now. Results appear in a few "
+                               "seconds.")
 
 
 # ---------------------------------------------------------------------------
@@ -311,9 +313,50 @@ def device_detail(request: Request, device_id: int):
     device = repo.get_device(device_id)
     if not device:
         return flash_redirect("/devices", "That device no longer exists.", "error")
-    children = [d for d in repo.list_devices() if d["uplink_switch"] == device["name"]]
+    devices = repo.list_devices()
+    children = [d for d in devices if d["uplink_switch"] == device["name"]]
+    switch_view = None
+    if device["device_type"] in config.SWITCH_TYPES:
+        switch_view = _switch_view(device, devices)
     return render(request, "device_detail.html", device=device, latest=repo.latest_result(device_id),
-                  history=repo.history(device_id), children=children)
+                  history=repo.history(device_id), children=children, switch=switch_view,
+                  collectable=switchdata.is_collectable(device))
+
+
+def _port_sort_key(name: str):
+    return [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", name)]
+
+
+def _switch_view(device: dict, devices: list[dict]) -> dict | None:
+    snap = switchdata.get_snapshot(device["id"])
+    if not snap:
+        return None
+    facts = switchdata.build_facts(devices)
+    recorded = {}
+    for d in devices:
+        if d["uplink_switch"] == device["name"] and d["uplink_port"]:
+            recorded.setdefault(switchdata.normalize_port(d["uplink_port"]), []).append(d)
+    rows = []
+    for name in sorted(snap["data"].get("ports", {}), key=_port_sort_key):
+        port = snap["data"]["ports"][name]
+        rows.append({"short": name, **port, "seen": switchdata.port_neighbours(facts, device["name"], name),
+                     "recorded": recorded.get(name, []),
+                     "uplink": (device["name"], name) in facts.uplink_ports})
+    return {"snap": snap, "rows": rows, "fresh": facts.is_fresh(device["name"])}
+
+
+@app.post("/devices/{device_id}/read-switch")
+async def device_read_switch(device_id: int):
+    device = repo.get_device(device_id)
+    if not device or not switchdata.is_collectable(device):
+        return flash_redirect(f"/devices/{device_id}", "This device cannot be read as a switch. It needs to be a "
+                                                       "Huawei switch with a login linked.", "error")
+    snap = await run_in_threadpool(switchdata.collect_switch, device)
+    monitor.trigger()
+    if snap and snap["ok"]:
+        return flash_redirect(f"/devices/{device_id}", f"Read {len(snap['data'].get('ports', {}))} ports from "
+                                                       f"{device['name']}.")
+    return flash_redirect(f"/devices/{device_id}", snap["error"] if snap else "Could not read the switch.", "error")
 
 
 @app.get("/devices/{device_id}/edit", response_class=HTMLResponse)
@@ -354,6 +397,76 @@ def device_delete(device_id: int):
 async def device_check(device_id: int):
     await run_in_threadpool(monitor.check_one, device_id)
     return flash_redirect(f"/devices/{device_id}", "Checked just now.")
+
+
+# ---------------------------------------------------------------------------
+# Fixes (always approved by a person first)
+# ---------------------------------------------------------------------------
+@app.get("/actions", response_class=HTMLResponse)
+def actions_page(request: Request):
+    return render(request, "actions.html", actions=actions.list_actions())
+
+
+@app.get("/actions/new", response_class=HTMLResponse)
+def action_new(request: Request, kind: str, switch_id: int, port: str, vlan: str = "", device: str = ""):
+    p = actions.plan(kind, switch_id, port, vlan)
+    return render(request, "action_confirm.html", plan=p, device_name=device, error="")
+
+
+@app.post("/actions")
+async def action_create(request: Request):
+    form = await request.form()
+    kind, port, vlan = form.get("kind", ""), form.get("port", ""), form.get("vlan", "")
+    switch_id = int(form.get("switch_id") or 0)
+    device_name = form.get("device_name", "")
+    if not form.get("confirm"):
+        p = actions.plan(kind, switch_id, port, vlan)
+        return render(request, "action_confirm.html", plan=p, device_name=device_name,
+                      error="Tick the box to confirm you have checked this is the right port.")
+    try:
+        action_id = actions.start(kind, switch_id, port, vlan, device_name)
+    except ValueError as exc:
+        return flash_redirect("/actions", f"Not run: {exc}", "error")
+    return RedirectResponse(f"/actions/{action_id}", status_code=303)
+
+
+@app.get("/actions/{action_id}", response_class=HTMLResponse)
+def action_detail(request: Request, action_id: int):
+    a = actions.get_action(action_id)
+    if not a:
+        return flash_redirect("/actions", "That fix no longer exists.", "error")
+    a["label"] = next((x["label"] for x in actions.list_actions() if x["id"] == action_id), a["kind"])
+    return render(request, "action_detail.html", action=a)
+
+
+# ---------------------------------------------------------------------------
+# Alerts
+# ---------------------------------------------------------------------------
+@app.get("/alerts", response_class=HTMLResponse)
+def alerts_page(request: Request):
+    return render(request, "alerts.html", cfg=alerts.get_config(), log=alerts.alert_log(), errors=[])
+
+
+@app.post("/alerts")
+async def alerts_save(request: Request):
+    form = await request.form()
+    errors = alerts.save_config(dict(form))
+    if errors:
+        return render(request, "alerts.html", cfg={**alerts.get_config(), **dict(form)}, log=alerts.alert_log(),
+                      errors=errors)
+    db.audit("alerts_settings_saved")
+    return flash_redirect("/alerts", "Alert settings saved.")
+
+
+@app.post("/alerts/test")
+async def alerts_test():
+    cfg = alerts.get_config()
+    text = ("This is a test email from the PKFZ Network Monitor.\n\nIf you can read this, alerts are set up "
+            "correctly. You will get an email when a device goes down, and another when it recovers.")
+    err = await run_in_threadpool(alerts.send_logged, cfg, "[PKFZ Monitor] Test email", text)
+    if err:
+        return flash_redirect("/alerts", f"Test email failed: {err}", "error")
+    return flash_redirect("/alerts", f"Test email sent to {cfg['alert_to']}. Check the inbox (and the spam folder).")
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +612,7 @@ def export_devices():
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     return render(request, "settings.html", interval=get_interval(), min_interval=config.MIN_CHECK_INTERVAL,
+                  switch_interval=switchdata.get_switch_interval(),
                   has_demo=demo.has_demo(), audit=repo.audit_log(100), min_len=MIN_PASSWORD_LENGTH,
                   data_dir=str(config.DATA_DIR))
 
@@ -511,10 +625,17 @@ def settings_interval(interval: int = Form(...)):
     return flash_redirect("/settings", f"Devices will be checked every {value} seconds.")
 
 
+@app.post("/settings/switch-interval")
+def settings_switch_interval(interval: int = Form(...)):
+    value = max(60, min(3600, interval))
+    db.set_setting("switch_interval", str(value))
+    return flash_redirect("/settings", f"Switches will be read every {value} seconds.")
+
+
 @app.post("/settings/demo/load")
 def settings_demo_load():
     n = demo.load_demo()
-    monitor.trigger()
+    monitor.trigger(read_switches=True)
     if not n:
         return flash_redirect("/settings", "Demo devices are already loaded.")
     return flash_redirect("/", f"Loaded {n} simulated demo devices. The first results appear in a few seconds.")

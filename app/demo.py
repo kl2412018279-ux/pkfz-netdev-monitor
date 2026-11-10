@@ -15,13 +15,34 @@ from .vault import vault
 SCENARIOS = {
     "healthy": "Working normally",
     "cable_unplugged": "Cable unplugged / no power",
+    "port_shutdown": "Switch port was switched off",
+    "wrong_vlan": "Port is in the wrong VLAN",
+    "ip_conflict": "Another device took its IP address",
     "firmware_hang": "Firmware frozen (pings but no services)",
     "video_down": "Video stream service stopped",
-    "unstable": "Bad cable (packet loss)",
+    "unstable": "Bad cable (packet loss, port errors)",
     "wrong_password": "Password was changed",
     "switch_dead": "Switch lost power",
     "behind_dead_switch": "Connected to a dead switch",
 }
+# Scenarios that are unreachable on the network.
+DEAD = {"cable_unplugged", "switch_dead", "behind_dead_switch", "port_shutdown", "wrong_vlan"}
+# What an approved fix does to a demo device: action kind -> scenarios it cures.
+FIXED_BY = {
+    "port_enable": {"port_shutdown"},
+    "port_bounce": {"firmware_hang", "video_down"},
+    "poe_cycle": {"firmware_hang", "video_down"},
+    "set_access_vlan": {"wrong_vlan"},
+}
+INTRUDER_MAC = "00:1A:2B:3C:4D:5E"
+_ERRORS: dict[str, int] = {}
+
+
+def demo_mac(device: dict) -> str:
+    """A stable, fake MAC address for a demo device, using its vendor's real prefix."""
+    prefix = {"Huawei": "00:E0:FC", "Dahua": "3C:EF:8C"}.get(device.get("vendor", ""), "44:19:B6")
+    n = sum(ord(c) * (i + 1) for i, c in enumerate(device["name"])) & 0xFFFFFF
+    return f"{prefix}:{n >> 16:02X}:{(n >> 8) & 0xFF:02X}:{n & 0xFF:02X}"
 
 DEMO_CREDENTIALS = [
     ("DEMO - Huawei switches", "admin", "Demo@Switch123", "Shared by all core and access switches"),
@@ -33,6 +54,7 @@ DEMO_CREDENTIALS = [
 def _device(name, dtype, ip, scenario="healthy", **kw):
     d = repo.device_defaults(dtype)
     d.update(name=name, ip=ip, demo_scenario=scenario, **kw)
+    d["mac"] = demo_mac(d)
     return d
 
 
@@ -55,12 +77,12 @@ def demo_devices(cred_ids: dict) -> list[dict]:
                 location="Server room, rack 2", vlan="21", uplink_switch="CORE-SW-02", uplink_port="GE0/0/10",
                 credential_id=rec),
     ]
-    special_a = {4: "cable_unplugged", 7: "firmware_hang"}
+    special_a = {2: "port_shutdown", 4: "cable_unplugged", 5: "unstable", 7: "firmware_hang", 9: "wrong_vlan"}
     for i in range(1, 11):
         out.append(_device(f"CAM-A{i:02d}", "ip_camera", f"10.10.20.{100 + i}", special_a.get(i, "healthy"),
                            vendor="Hikvision", model="DS-2CD2143G2", location=f"Gate A pole {i}", vlan="20",
                            uplink_switch="ACC-SW-01", uplink_port=f"GE0/0/{i}", credential_id=cam))
-    special_b = {3: "video_down", 6: "unstable"}
+    special_b = {3: "video_down", 8: "ip_conflict"}
     for i in range(1, 10):
         out.append(_device(f"CAM-B{i:02d}", "ip_camera", f"10.10.21.{100 + i}", special_b.get(i, "healthy"),
                            vendor="Hikvision", model="DS-2CD2143G2", location=f"Warehouse 3 area {i}",
@@ -117,7 +139,7 @@ def _ping_fail():
 def simulate(device: dict) -> list[dict]:
     s = device.get("demo_scenario") or "healthy"
     port_http, port_rtsp, port_ssh = device["http_port"], device["rtsp_port"], device["ssh_port"]
-    dead = s in ("cable_unplugged", "switch_dead", "behind_dead_switch")
+    dead = s in DEAD
     out = []
 
     if device["check_ping"]:
@@ -145,7 +167,7 @@ def simulate(device: dict) -> list[dict]:
                               "SSH-2.0-HUAWEI-1.5 (simulated)", login_tested=True, login_ok=True))
 
     if device["check_http"]:
-        if dead or s == "firmware_hang":
+        if dead or s in ("firmware_hang", "ip_conflict"):
             out.append(result("http", "Web page", FAIL, f"The web page did not answer in time (port {port_http}). "
                               "The device may be frozen or blocked.", f"port {port_http} timed out (simulated)"))
         else:
@@ -153,7 +175,7 @@ def simulate(device: dict) -> list[dict]:
                               f"HTTP 200 on port {port_http} (simulated)", status=200, title="Login"))
 
     if device["check_rtsp"]:
-        if dead or s in ("firmware_hang", "video_down"):
+        if dead or s in ("firmware_hang", "video_down", "ip_conflict"):
             out.append(result("rtsp", "Video stream (RTSP)", FAIL, f"No answer on the video stream port "
                               f"({port_rtsp}). The device may be off, or a firewall/VLAN is blocking it.",
                               f"port {port_rtsp} timed out (simulated)"))
@@ -161,3 +183,121 @@ def simulate(device: dict) -> list[dict]:
             out.append(result("rtsp", "Video stream (RTSP)", OK, "The video stream service is running.",
                               "RTSP/1.0 401 Unauthorized (simulated)", code=401))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Simulated switch data
+# ---------------------------------------------------------------------------
+def _long(short: str) -> str:
+    return short.replace("GE", "GigabitEthernet", 1) if short.startswith("GE") else short
+
+
+def simulate_switch(switch: dict, devices: list[dict]) -> tuple[bool, str, dict | None]:
+    """Build the snapshot a real switch would report, consistent with the demo scenarios."""
+    from .netutil import normalize_mac, normalize_port
+
+    s = switch.get("demo_scenario") or "healthy"
+    if s in ("switch_dead", "behind_dead_switch", "cable_unplugged"):
+        return False, "Could not open an SSH session: timed out (simulated)", None
+    if s == "wrong_password":
+        return False, "The switch rejected the saved username/password. (simulated)", None
+
+    by_name = {d["name"]: d for d in devices}
+    children = [d for d in devices if d.get("uplink_switch") == switch["name"]]
+
+    def descendants(name):
+        out = []
+        for c in devices:
+            if c.get("uplink_switch") == name:
+                out.append(c)
+                out.extend(descendants(c["name"]))
+        return out
+
+    ports = {}
+    for i in range(1, 25):
+        short = f"GE0/0/{i}"
+        ports[short] = {"name": _long(short), "phy": "down", "admin_down": False, "protocol": "down",
+                        "in_errors": 0, "out_errors": 0, "link_type": "access", "pvid": "1", "trunk_vlans": "",
+                        "poe_power": "off", "poe_status": "Detecting", "lldp": None, "macs": []}
+
+    # Own uplink to the parent switch.
+    parent = by_name.get(switch.get("uplink_switch", ""))
+    if parent:
+        up = ports["GE0/0/24"]
+        up.update(phy="up", protocol="up", link_type="trunk", pvid="1", trunk_vlans="1 20-22", poe_power=None,
+                  poe_status="", lldp={"port": "GE0/0/24", "neighbor": parent["name"],
+                                       "neighbor_port": normalize_port(switch.get("uplink_port", ""))})
+        up["macs"] = [{"mac": normalize_mac(parent["mac"]) or demo_mac(parent), "vlan": "1"}]
+
+    for c in children:
+        short = normalize_port(c.get("uplink_port", ""))
+        if short not in ports:
+            continue
+        cs = c.get("demo_scenario") or "healthy"
+        mac = normalize_mac(c.get("mac")) or demo_mac(c)
+        vlan = c.get("vlan") or "1"
+        p = ports[short]
+        is_switch = c["device_type"] in ("core_switch", "access_switch", "switch")
+        if is_switch:
+            p.update(link_type="trunk", pvid="1", trunk_vlans="1 20-22", poe_power=None, poe_status="")
+            if cs not in ("switch_dead", "cable_unplugged"):
+                p.update(phy="up", protocol="up",
+                         lldp={"port": short, "neighbor": c["name"], "neighbor_port": "GE0/0/24"})
+                p["macs"] = [{"mac": mac, "vlan": "1"}] + [
+                    {"mac": normalize_mac(x.get("mac")) or demo_mac(x), "vlan": x.get("vlan") or "1"}
+                    for x in descendants(c["name"])
+                    if (x.get("demo_scenario") or "healthy") not in DEAD]
+            continue
+        if cs == "port_shutdown":
+            p.update(admin_down=True, poe_power="off", poe_status="Disabled", pvid=vlan)
+            continue
+        if cs == "cable_unplugged":
+            p.update(pvid=vlan)
+            continue
+        if cs == "wrong_vlan":
+            vlan_now = "30"
+        else:
+            vlan_now = vlan
+        p.update(phy="up", protocol="up", pvid=vlan_now, poe_power="on", poe_status="Powered")
+        p["macs"] = [{"mac": mac, "vlan": vlan_now}]
+        if cs == "unstable":
+            _ERRORS[c["name"]] = _ERRORS.get(c["name"], 1873) + random.randint(80, 400)  # climbs like a bad cable
+            p["in_errors"] = _ERRORS[c["name"]]
+
+    # The intruder that steals CAM-B08's IP plugs into a spare port of the same access switch.
+    if any((c.get("demo_scenario") == "ip_conflict") for c in children):
+        p = ports["GE0/0/20"]
+        victim = next(c for c in children if c.get("demo_scenario") == "ip_conflict")
+        p.update(phy="up", protocol="up", pvid=victim.get("vlan") or "1", poe_power="off", poe_status="Detecting")
+        p["macs"] = [{"mac": INTRUDER_MAC, "vlan": victim.get("vlan") or "1"}]
+
+    arp = []
+    if switch["device_type"] == "core_switch":
+        for d in descendants(switch["name"]):
+            ds = d.get("demo_scenario") or "healthy"
+            if ds in DEAD:
+                continue
+            mac = INTRUDER_MAC if ds == "ip_conflict" else (normalize_mac(d.get("mac")) or demo_mac(d))
+            arp.append({"ip": d["ip"], "mac": mac, "interface": "GE0/0/1", "type": "D"})
+
+    data = {"sysname": switch["name"],
+            "version": {"model": f"{switch.get('model') or 'S5300'}-28P-PWR-LI", "uptime": "41 days, 3 hours",
+                        "software": "5.70 (S5300 V200R005C00SPC500) (simulated)"},
+            "ports": ports, "arp": arp, "poe_supported": True, "lldp": [p["lldp"] for p in ports.values() if p["lldp"]],
+            "warnings": []}
+    return True, "", data
+
+
+def apply_fix(kind: str, switch: dict, port: str, devices: list[dict]) -> str:
+    """Simulate running an approved fix: cure the matching demo device on that port."""
+    from .netutil import normalize_port
+
+    fixed = []
+    for d in devices:
+        if d.get("uplink_switch") == switch["name"] and normalize_port(d.get("uplink_port")) == port \
+                and d.get("demo_scenario") in FIXED_BY.get(kind, set()):
+            data = {f: d[f] for f in repo.DEVICE_FIELDS}
+            data["demo_scenario"] = "healthy"
+            repo.save_device(data, d["id"])
+            fixed.append(d["name"])
+    return ", ".join(fixed)

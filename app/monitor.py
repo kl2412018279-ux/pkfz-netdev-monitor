@@ -2,9 +2,10 @@
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import checks, config, db, demo, repo
+from . import alerts, checks, config, db, demo, repo, switchdata
 from .diagnosis import NetworkContext, diagnose, is_reachable, overall_status
 from .vault import vault
 
@@ -63,6 +64,8 @@ class Monitor:
         self._round_lock = threading.Lock()
         self.running_round = False
         self.last_round: str | None = None
+        self._next_switch_read = 0.0
+        self._switch_read_now = threading.Event()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -75,13 +78,25 @@ class Monitor:
         self._stop.set()
         self._wake.set()
 
-    def trigger(self) -> None:
+    def trigger(self, read_switches: bool = False) -> None:
         """Run a full round now instead of waiting for the timer."""
+        if read_switches:
+            self._switch_read_now.set()
         self._wake.set()
+
+    def _maybe_read_switches(self) -> None:
+        if self._switch_read_now.is_set() or time.monotonic() >= self._next_switch_read:
+            self._switch_read_now.clear()
+            self._next_switch_read = time.monotonic() + switchdata.get_switch_interval()
+            try:
+                switchdata.collect_all(repo.list_devices())
+            except Exception:
+                log.exception("reading switches failed")
 
     def _loop(self) -> None:
         while not self._stop.is_set():
             if vault.unlocked:
+                self._maybe_read_switches()
                 try:
                     self.run_round()
                 except Exception:
@@ -96,16 +111,22 @@ class Monitor:
                 devices = [d for d in repo.list_devices() if d["enabled"]]
                 with ThreadPoolExecutor(max_workers=config.MAX_PARALLEL_CHECKS) as pool:
                     all_results = list(pool.map(_safe_checks, devices))
+                inventory = repo.list_devices()
                 ctx = NetworkContext(
                     reachable={d["name"]: is_reachable(r) for d, r in zip(devices, all_results)},
-                    uplink={d["name"]: d["uplink_switch"] for d in repo.list_devices()},
+                    uplink={d["name"]: d["uplink_switch"] for d in inventory},
+                    facts=switchdata.build_facts(inventory),
                 )
                 for device, results in zip(devices, all_results):
                     _store(device, results, ctx)
                 self.last_round = db.now()
-                return len(devices)
             finally:
                 self.running_round = False
+        try:
+            alerts.after_round(repo.list_devices())
+        except Exception:
+            log.exception("alerting failed")
+        return len(devices)
 
     def check_one(self, device_id: int) -> None:
         device = repo.get_device(device_id)
@@ -117,6 +138,7 @@ class Monitor:
         ctx = NetworkContext(
             reachable={d["name"]: d["status"] != "down" for d in others if d["status"] in ("up", "warning", "down")},
             uplink={d["name"]: d["uplink_switch"] for d in others},
+            facts=switchdata.build_facts(others),
         )
         ctx.reachable[device["name"]] = is_reachable(results)
         _store(device, results, ctx)

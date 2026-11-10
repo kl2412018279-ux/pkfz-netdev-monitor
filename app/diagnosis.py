@@ -11,6 +11,7 @@ reported as one switch problem instead of twenty camera problems.
 from dataclasses import dataclass, field
 
 from .config import SWITCH_TYPES, VIDEO_TYPES
+from .evidence import gather
 
 SEVERITY_ORDER = {"down": 0, "warning": 1, "info": 2, "ok": 3}
 STATUS_FOR_SEVERITY = {"down": "down", "warning": "warning", "info": "up", "ok": "up"}
@@ -22,6 +23,7 @@ class NetworkContext:
 
     reachable: dict[str, bool] = field(default_factory=dict)  # device name -> reachable?
     uplink: dict[str, str] = field(default_factory=dict)      # device name -> uplink switch name
+    facts: object | None = None                               # switchdata.Facts, when switch data is available
 
     def upstream_down(self, name: str) -> str | None:
         """Return the nearest unreachable switch above this device, if any."""
@@ -43,8 +45,8 @@ class NetworkContext:
         return [n for n, up in self.uplink.items() if up == sw and n != name]
 
 
-def _f(severity, title, cause, steps):
-    return {"severity": severity, "title": title, "cause": cause, "steps": steps}
+def _f(severity, title, cause, steps, actions=None):
+    return {"severity": severity, "title": title, "cause": cause, "steps": steps, "actions": actions or []}
 
 
 def _where(device) -> str:
@@ -124,6 +126,20 @@ def _unreachable(device, ctx: NetworkContext) -> dict:
     )
 
 
+def _switch_read_problem(device, ctx, ssh) -> list[dict]:
+    """For a switch: say so when its details (ports, MAC table) could not be read."""
+    if device.get("device_type") not in SWITCH_TYPES or ctx.facts is None:
+        return []
+    sw = ctx.facts.switches.get(device["name"])
+    snap = sw["snapshot"] if sw else None
+    if not snap or snap["ok"] or (ssh and ssh["data"].get("auth_failed")):
+        return []
+    return [_f("info", "Could not read the switch's port details",
+               f"{snap['error']} Port, VLAN and cable diagnosis for devices on this switch is limited until it "
+               f"can be read again.",
+               ["Check the switch login in Logins, and that SSH is enabled on the switch."])]
+
+
 def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = None) -> list[dict]:
     ctx = ctx or NetworkContext()
     by = {r["check"]: r for r in results}
@@ -146,8 +162,17 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
     if state(ping) == "error":
         findings.append(_f("info", "Ping could not run", ping["message"], ["Check the IP address of the device."]))
 
-    if not ping_alive and not service_alive:
-        return [_unreachable(device, ctx)]
+    reachable = ping_alive or service_alive
+    services_failing = any(r["state"] == "fail" for r in services)
+    ev = gather(device, ctx.facts, reachable, services_failing)
+    findings.extend(_switch_read_problem(device, ctx, ssh))
+
+    if not reachable:
+        if ctx.upstream_down(name):
+            return [_unreachable(device, ctx)]
+        if ev.explains:
+            return sorted(findings + ev.findings, key=lambda f: SEVERITY_ORDER[f["severity"]])
+        return [_unreachable(device, ctx)] + findings + ev.findings
 
     if not ping_alive and state(ping) == "fail" and service_alive:
         findings.append(_f(
@@ -172,7 +197,9 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
         ))
 
     is_video = dtype in VIDEO_TYPES
-    if is_video and state(http) == "fail" and state(rtsp) == "fail":
+    if ev.explains:
+        pass  # e.g. an IP conflict: the switch data already explains why the services fail
+    elif is_video and state(http) == "fail" and state(rtsp) == "fail":
         findings.append(_f(
             "down",
             "On the network, but its software is not responding",
@@ -184,6 +211,7 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
                 "A factory reset is the last resort. You will need to set its IP address, VLAN and password again "
                 "afterwards.",
             ],
+            ev.fix_actions(),
         ))
     else:
         if state(rtsp) == "fail":
@@ -198,6 +226,7 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
                     "Reboot the device.",
                     "If it keeps happening, update the firmware.",
                 ],
+                ev.fix_actions(),
             ))
         if state(http) == "fail":
             findings.append(_f(
@@ -242,6 +271,7 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
             findings.append(_f("warning", "SSH responded with a problem", ssh["message"],
                                ["Try again later. If it persists, log in with the console cable."]))
 
+    findings.extend(ev.findings)
     if not any(f["severity"] in ("down", "warning") for f in findings):
         findings.insert(0, _f("ok", "Everything is working", "All enabled checks passed.", []))
 

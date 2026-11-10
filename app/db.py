@@ -59,6 +59,47 @@ CREATE TABLE IF NOT EXISTS check_results (
 );
 CREATE INDEX IF NOT EXISTS idx_results_device ON check_results(device_id, id);
 
+CREATE TABLE IF NOT EXISTS switch_snapshots (
+    device_id    INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    collected_at TEXT NOT NULL,
+    ok           INTEGER NOT NULL,
+    error        TEXT NOT NULL DEFAULT '',
+    data         TEXT NOT NULL,     -- parsed snapshot (JSON)
+    raw          TEXT NOT NULL,     -- raw command outputs (JSON)
+    good_at      REAL               -- unix time of the last successful read
+);
+
+CREATE TABLE IF NOT EXISTS actions (
+    id          INTEGER PRIMARY KEY,
+    created_at  TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    switch_id   INTEGER,
+    switch_name TEXT NOT NULL,
+    port        TEXT NOT NULL,
+    device_name TEXT NOT NULL DEFAULT '',
+    params      TEXT NOT NULL DEFAULT '{}',
+    commands    TEXT NOT NULL,
+    status      TEXT NOT NULL,      -- running / done / failed
+    output      TEXT NOT NULL DEFAULT '',
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS alert_state (
+    device_id   INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    bad_count   INTEGER NOT NULL DEFAULT 0,
+    last_status TEXT NOT NULL DEFAULT '',
+    notified    TEXT NOT NULL DEFAULT 'up'
+);
+
+CREATE TABLE IF NOT EXISTS alert_log (
+    id         INTEGER PRIMARY KEY,
+    at         TEXT NOT NULL,
+    subject    TEXT NOT NULL,
+    recipients TEXT NOT NULL,
+    ok         INTEGER NOT NULL,
+    error      TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id     INTEGER PRIMARY KEY,
     at     TEXT NOT NULL,

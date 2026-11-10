@@ -11,10 +11,19 @@
       <button class="btn">Save</button>
     </form>
 
+    <form method="post" action="/settings/switch-interval" class="card stack">
+      <h2>Switch reading</h2>
+      <p class="small">Switches are logged into (read-only <code>display</code> commands) to get port, VLAN, PoE and
+        MAC address information. Switches allow only a few logins at once, so this runs less often.</p>
+      <label>Read every switch every <input type="number" name="interval" value="{{ switch_interval }}"
+             min="60" max="3600" class="short"> seconds</label>
+      <button class="btn">Save</button>
+    </form>
+
     <div class="card stack">
       <h2>Demo devices</h2>
       <p class="small">A simulated network (2 core switches, 3 access switches, 23 cameras, an NVR and a DVR) with
-        typical faults, so you can see how problems are explained. No real network traffic is sent.</p>
+        typical faults (cable unplugged, port switched off, wrong VLAN, IP conflict, frozen firmware, bad cable), so you can see how problems are explained. No real network traffic is sent.</p>
       {% if has_demo %}
       <form method="post" action="/settings/demo/remove" data-confirm="Remove all demo devices?">
         <button class="btn btn-danger">Remove demo devices</button></form>

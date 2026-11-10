@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Fixes · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Fixes</h1>
+<p class="muted">Fixes that change a switch (restart a port, power-cycle a camera over PoE, turn a port on, correct a
+  VLAN). The tool <strong>never runs these by itself</strong>: it suggests them on a device's page, shows the exact
+  commands, and runs them only after you approve. Ports that lead to other switches are always blocked.</p>
+<div class="card table-wrap">
+<table class="table">
+  <thead><tr><th>When</th><th>Fix</th><th>Switch / port</th><th>For</th><th>Result</th></tr></thead>
+  <tbody>
+  {% for a in actions %}
+  <tr class="row-link" data-href="/actions/{{ a.id }}">
+    <td class="nowrap small">{{ a.created_at.replace('T', ' ') }}</td>
+    <td><a href="/actions/{{ a.id }}">{{ a.label }}</a></td>
+    <td>{{ a.switch_name }} <span class="mono">{{ a.port }}</span></td>
+    <td>{{ a.device_name }}</td>
+    <td>{% if a.status == 'done' %}<span class="badge st-up">done</span>{% elif a.status == 'running' %}<span class="badge st-unknown">running</span>{% else %}<span class="badge st-down">failed</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">No fixes run yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}
