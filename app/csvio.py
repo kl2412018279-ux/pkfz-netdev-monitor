@@ -78,10 +78,10 @@ def import_csv(text: str) -> dict:
         name, ip = row.get("name", ""), row.get("ip", "")
         if not name and not ip:
             continue
-        if not name or not ip:
+        dtype = row.get("device_type") or "other"
+        if not name or (not ip and dtype != "analog_camera"):
             errors.append(f"Line {line_no}: needs both a name and an IP address.")
             continue
-        dtype = row.get("device_type") or "other"
         if dtype not in config.DEVICE_TYPES:
             errors.append(f"Line {line_no} ({name}): unknown device_type '{dtype}'. "
                           f"Use one of: {', '.join(config.DEVICE_TYPES)}.")

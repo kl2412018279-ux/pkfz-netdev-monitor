@@ -24,6 +24,7 @@ DEVICE_TYPES = {
     "access_switch": "Access switch",
     "switch": "Switch",
     "ip_camera": "IP camera (CCTV)",
+    "analog_camera": "Analog camera (on a DVR)",
     "nvr": "NVR (network video recorder)",
     "dvr": "DVR (analog video recorder)",
     "router": "Router / firewall",
@@ -33,6 +34,9 @@ DEVICE_TYPES = {
 
 SWITCH_TYPES = {"core_switch", "access_switch", "switch"}
 VIDEO_TYPES = {"ip_camera", "nvr", "dvr"}
+RECORDER_TYPES = {"nvr", "dvr"}
+# Devices other devices can be "plugged into": switches, and recorders (for analog cameras).
+PARENT_TYPES = SWITCH_TYPES | RECORDER_TYPES
 
 # Sensible default checks for each device type (ping, ssh, http, rtsp).
 DEFAULT_CHECKS = {
@@ -40,6 +44,7 @@ DEFAULT_CHECKS = {
     "access_switch": (1, 1, 0, 0),
     "switch": (1, 1, 0, 0),
     "ip_camera": (1, 0, 1, 1),
+    "analog_camera": (0, 0, 0, 0),  # no IP: its status comes from the DVR channel
     "nvr": (1, 0, 1, 1),
     "dvr": (1, 0, 1, 1),
     "router": (1, 1, 1, 0),

@@ -127,12 +127,60 @@
     </div>
     {% endif %}
 
+    {% if device.device_type in recorder_types %}
+    <div class="card">
+      <div class="page-head">
+        <h2>Recorder channels</h2>
+        {% if recorder_collectable %}
+        <form method="post" action="/devices/{{ device.id }}/read-recorder" class="inline">
+          <button class="btn btn-small" data-busy="Reading&hellip;">Read recorder now</button></form>
+        {% endif %}
+      </div>
+      {% if not recorder_collectable %}
+      <p class="muted small">To see which cameras are being recorded (and which have no video), set the vendor to
+        Hikvision or Dahua (or leave it empty) and link the recorder's login. Its web port is on the Edit page.</p>
+      {% elif not recorder %}
+      <p class="muted small">Not read yet. Recorders are read on every check round, or press <strong>Read recorder now</strong>.</p>
+      {% else %}
+      {% set snap = recorder.snap %}
+      <p class="small">{{ snap.data.vendor }} {{ snap.data.model }} &middot; last read {{ snap.collected_at.replace('T', ' ') }}
+        {% if not snap.ok %}<br><span class="flash-error inline-flash">Last read failed: {{ snap.error }}</span>{% endif %}</p>
+      <div class="table-wrap">
+      <table class="table compact small">
+        <thead><tr><th>Channel</th><th>Type</th><th>Camera</th><th>Status</th><th>Recorder says</th></tr></thead>
+        <tbody>
+        {% for c in recorder.rows %}
+        {% set bad = c.state not in ('ok', 'not_used') %}
+        <tr class="{{ 'port-off' if c.state == 'not_used' }}">
+          <td class="nowrap">{{ 'D' if c.kind == 'ip' else 'CH' }}{{ c.id }}</td>
+          <td>{{ 'IP' if c.kind == 'ip' else 'analog' if c.kind == 'analog' else '' }}</td>
+          <td>{% if c.device %}<a href="/devices/{{ c.device.id }}">{{ c.device.name }}</a>{% else %}{{ c.name }}{% endif %}
+            {% if c.ip %}<span class="muted mono">{{ c.ip }}</span>{% endif %}
+            {% if not c.device and c.state != 'not_used' %}<span class="muted">(not in device list)</span>{% endif %}</td>
+          <td class="nowrap">{% if c.state == 'ok' %}<span class="badge st-up">video OK</span>
+            {% elif c.state == 'not_used' %}<span class="badge st-unknown">not used</span>
+            {% else %}<span class="badge st-down">{{ channel_states.get(c.state, c.state) }}</span>{% endif %}</td>
+          <td class="muted small" style="word-break: break-word">{{ c.detail }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if snap.raw %}
+      <details><summary class="small muted">Raw recorder output (for experts)</summary>
+        {% for k, v in snap.raw.items() %}<h3 class="small">{{ k }}</h3><pre class="raw">{{ v }}</pre>{% endfor %}
+      </details>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+
     {% if children %}
     <div class="card">
-      <h2>Connected to this switch ({{ children|length }})</h2>
+      <h2>Connected to this {{ 'recorder' if device.device_type in recorder_types else 'switch' }} ({{ children|length }})</h2>
       <ul class="plain">{% for c in children %}
         <li>{{ dot(c.status) }} <a href="/devices/{{ c.id }}">{{ c.name }}</a>
-          <span class="muted small">{{ c.ip }}{% if c.uplink_port %} &middot; port {{ c.uplink_port }}{% endif %}</span></li>
+          <span class="muted small">{{ c.ip }}{% if c.uplink_port %} &middot; {{ c.uplink_port }}{% endif %}</span></li>
       {% endfor %}</ul>
     </div>
     {% endif %}
@@ -142,11 +190,11 @@
     <div class="card">
       <h2>Device information</h2>
       <dl class="info">
-        <dt>IP address</dt><dd class="mono">{{ device.ip }} <button class="btn btn-small btn-ghost" data-copy="{{ device.ip }}">Copy</button></dd>
+        <dt>IP address</dt><dd class="mono">{% if device.ip %}{{ device.ip }} <button class="btn btn-small btn-ghost" data-copy="{{ device.ip }}">Copy</button>{% else %}<span class="muted">none (analog camera)</span>{% endif %}</dd>
         {% if device.check_http %}<dt>Web page</dt><dd><a href="{{ device.http_scheme }}://{{ device.ip }}:{{ device.http_port }}/"
             target="_blank" rel="noopener">Open in browser &#8599;</a></dd>{% endif %}
         <dt>VLAN</dt><dd>{{ device.vlan or '—' }}</dd>
-        <dt>Plugged into</dt><dd>{% if device.uplink_switch %}{{ device.uplink_switch }}{% if device.uplink_port %}, port {{ device.uplink_port }}{% endif %}{% else %}—{% endif %}</dd>
+        <dt>Plugged into</dt><dd>{% if device.uplink_switch %}{{ device.uplink_switch }}{% if device.uplink_port %}, {{ 'channel' if device.device_type == 'analog_camera' else 'port' }} {{ device.uplink_port }}{% endif %}{% else %}—{% endif %}</dd>
         <dt>Location</dt><dd>{{ device.location or '—' }}</dd>
         <dt>MAC address</dt><dd class="mono">{{ device.mac or '—' }}</dd>
         <dt>Login</dt><dd>

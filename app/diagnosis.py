@@ -10,8 +10,9 @@ reported as one switch problem instead of twenty camera problems.
 
 from dataclasses import dataclass, field
 
-from .config import SWITCH_TYPES, VIDEO_TYPES
+from .config import RECORDER_TYPES, SWITCH_TYPES, VIDEO_TYPES
 from .evidence import gather
+from .recorder_rules import diagnose_analog, ip_camera_findings, recorder_findings
 
 SEVERITY_ORDER = {"down": 0, "warning": 1, "info": 2, "ok": 3}
 STATUS_FOR_SEVERITY = {"down": "down", "warning": "warning", "info": "up", "ok": "up"}
@@ -24,6 +25,10 @@ class NetworkContext:
     reachable: dict[str, bool] = field(default_factory=dict)  # device name -> reachable?
     uplink: dict[str, str] = field(default_factory=dict)      # device name -> uplink switch name
     facts: object | None = None                               # switchdata.Facts, when switch data is available
+    types: dict[str, str] = field(default_factory=dict)       # device name -> device type
+
+    def parent_kind(self, name: str) -> str:
+        return "recorder" if self.types.get(name) in RECORDER_TYPES else "switch"
 
     def upstream_down(self, name: str) -> str | None:
         """Return the nearest unreachable switch above this device, if any."""
@@ -64,13 +69,14 @@ def _unreachable(device, ctx: NetworkContext) -> dict:
 
     broken_switch = ctx.upstream_down(name)
     if broken_switch:
+        kind = ctx.parent_kind(broken_switch)
         return _f(
             "down",
-            f"Cannot be reached because switch {broken_switch} is down",
-            f"{name} connects through {broken_switch}, and that switch is not responding. The problem is "
-            f"most likely the switch (or its uplink), not {name} itself.",
+            f"Cannot be reached because {kind} {broken_switch} is down",
+            f"{name} connects through {broken_switch}, and that {kind} is not responding. The problem is "
+            f"most likely the {kind}{' (or its uplink)' if kind == 'switch' else ''}, not {name} itself.",
             [
-                f"Fix switch {broken_switch} first. Open its page in this tool to see what is wrong with it.",
+                f"Fix {kind} {broken_switch} first. Open its page in this tool to see what is wrong with it.",
                 f"When {broken_switch} is back, {name} should recover by itself on the next check.",
             ],
         )
@@ -142,6 +148,8 @@ def _switch_read_problem(device, ctx, ssh) -> list[dict]:
 
 def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = None) -> list[dict]:
     ctx = ctx or NetworkContext()
+    if device.get("device_type") == "analog_camera":
+        return diagnose_analog(device, results, ctx)
     by = {r["check"]: r for r in results}
     ping, ssh, http, rtsp = (by.get(k) for k in ("ping", "ssh", "http", "rtsp"))
     dtype = device.get("device_type", "other")
@@ -272,6 +280,10 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
                                ["Try again later. If it persists, log in with the console cable."]))
 
     findings.extend(ev.findings)
+    if dtype in RECORDER_TYPES:
+        findings.extend(recorder_findings(device, ctx.facts))
+    elif dtype == "ip_camera":
+        findings.extend(ip_camera_findings(device, ctx.facts, reachable))
     if not any(f["severity"] in ("down", "warning") for f in findings):
         findings.insert(0, _f("ok", "Everything is working", "All enabled checks passed.", []))
 

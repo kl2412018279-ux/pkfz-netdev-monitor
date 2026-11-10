@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import config, db, discovery, huawei, repo
+from . import config, db, discovery, huawei, recorders, repo
 from .db import now
 from .netutil import normalize_mac, normalize_port
 from .vault import vault
@@ -32,12 +32,22 @@ def is_collectable(device: dict) -> bool:
     return bool(device.get("credential_id")) and (not vendor or "huawei" in vendor or "quidway" in vendor)
 
 
+def is_recorder_collectable(device: dict) -> bool:
+    """NVR/DVR with a login (Hikvision or Dahua, or vendor not set), or demo recorders."""
+    if device["device_type"] not in config.RECORDER_TYPES or not device["enabled"]:
+        return False
+    if device.get("demo_scenario"):
+        return True
+    vendor = (device.get("vendor") or "").lower()
+    return bool(device.get("credential_id")) and (not vendor or "hikvision" in vendor or "dahua" in vendor)
+
+
 # ---------------------------------------------------------------------------
-# Storage
+# Storage (one latest snapshot per device: switches and recorders)
 # ---------------------------------------------------------------------------
 def store_snapshot(device_id: int, ok: bool, error: str, data: dict | None, raw: dict | None) -> None:
     previous = get_snapshot(device_id)
-    if ok and data and previous and previous["ok"]:
+    if ok and data and "ports" in data and previous and previous["ok"]:
         old_ports = previous["data"].get("ports", {})
         for name, port in data["ports"].items():
             old = old_ports.get(name, {})
@@ -104,6 +114,34 @@ def collect_switch(device: dict, all_devices: list[dict] | None = None) -> dict:
     return get_snapshot(device["id"])
 
 
+def collect_recorder(device: dict, all_devices: list[dict] | None = None) -> dict:
+    if device.get("demo_scenario"):
+        from . import demo
+        ok, error, data = demo.simulate_recorder(device, all_devices or repo.list_devices())
+        store_snapshot(device["id"], ok, error, data, {"note": "Simulated demo recorder: no real requests sent."})
+        return get_snapshot(device["id"])
+    cred = repo.get_credential(device["credential_id"]) if device.get("credential_id") else None
+    if not cred:
+        store_snapshot(device["id"], False, "No login linked to this recorder.", None, None)
+    elif not vault.unlocked:
+        store_snapshot(device["id"], False, "The vault is locked.", None, None)
+    else:
+        try:
+            data, raw = recorders.collect(device, cred["username"], vault.decrypt(cred["secret"]))
+            store_snapshot(device["id"], True, "", data, raw)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("recorder read failed for %s: %s", device["name"], exc)
+            store_snapshot(device["id"], False, str(exc), None, None)
+    return get_snapshot(device["id"])
+
+
+def collect_recorders(devices: list[dict]) -> int:
+    targets = [d for d in devices if is_recorder_collectable(d)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda d: collect_recorder(d, devices), targets))
+    return len(targets)
+
+
 def collect_all(devices: list[dict]) -> int:
     targets = [d for d in devices if is_collectable(d)]
     with ThreadPoolExecutor(max_workers=4) as pool:  # switches allow only a few SSH sessions at once
@@ -123,6 +161,17 @@ class Facts:
     arp_mac: dict[str, set] = field(default_factory=dict)          # MAC -> {IP}
     uplink_ports: set = field(default_factory=set)                 # {(switch, port)}
     mac_names: dict[str, str] = field(default_factory=dict)        # MAC -> inventory device name
+    recorders: dict[str, dict] = field(default_factory=dict)       # recorder name -> {"device","snapshot","fresh"}
+    channel_by_ip: dict[str, list] = field(default_factory=dict)   # camera IP -> [(recorder name, channel)]
+
+    def channel(self, recorder: str, number: str) -> dict | None:
+        r = self.recorders.get(recorder)
+        if not r or not r["fresh"]:
+            return None
+        # Analog cameras sit on the recorder's own (non-IP) channels.
+        return next((c for c in r["snapshot"]["data"].get("channels", [])
+                     if c.get("kind") != "ip" and recorders.channel_number(c["id"]) == recorders.channel_number(number)),
+                    None)
 
     def is_fresh(self, switch: str) -> bool:
         s = self.switches.get(switch)
@@ -160,11 +209,20 @@ def build_facts(devices: list[dict], snapshots: dict[int, dict] | None = None) -
         d = by_id.get(device_id)
         if not d or not snap.get("good_at"):
             continue
+        data = snap["data"]
+        if data.get("kind") == "recorder":
+            rec_age = max(config.DEFAULT_CHECK_INTERVAL, int(db.get_setting("check_interval", "60") or 60)) * 3 + 60
+            fresh = snap["ok"] and (time.time() - snap["good_at"]) <= rec_age
+            facts.recorders[d["name"]] = {"device": d, "snapshot": snap, "fresh": fresh}
+            if fresh:
+                for ch in data.get("channels", []):
+                    if ch.get("ip"):
+                        facts.channel_by_ip.setdefault(ch["ip"], []).append((d["name"], ch))
+            continue
         fresh = snap["ok"] and (time.time() - snap["good_at"]) <= max_age
         facts.switches[d["name"]] = {"device": d, "snapshot": snap, "fresh": fresh}
         if not fresh:
             continue
-        data = snap["data"]
         for short, port in data.get("ports", {}).items():
             facts.ports[(d["name"], short)] = port
             if port.get("lldp") or port.get("link_type") in ("trunk", "hybrid") or len(port.get("macs", [])) > 4:

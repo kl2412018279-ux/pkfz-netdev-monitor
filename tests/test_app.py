@@ -65,6 +65,11 @@ def test_demo_round_and_diagnosis(client):
     assert "password" in h["ACC-SW-02"]
     assert h["ACC-SW-03"] == "No cable link on CORE-SW-01 port GE0/0/2"
     assert h["CAM-C01"] == "Cannot be reached because switch ACC-SW-03 is down"
+    assert h["CAM-A06"] == "NVR-01 cannot log in to this camera, so it is not recorded"
+    assert h["ANA-03"] == "No video from ANA-03" and devices["ANA-01"]["status"] == "up"
+    assert h["DVR-01"] == "3 channel(s) not recording"
+    dvr_page = client.get(f"/devices/{devices['DVR-01']['id']}").text
+    assert "Recorder channels" in dvr_page and "No video signal" in dvr_page and "ANA-03" in dvr_page
 
     page = client.get("/").text
     assert "Needs attention" in page and "CAM-A07" in page
@@ -79,7 +84,7 @@ def test_demo_round_and_diagnosis(client):
     assert "Switch ports" in switch_page and "switched off" in switch_page and "CAM-A01" in switch_page
 
     for path in ("/devices", "/credentials", "/discovery", "/import", "/settings", "/partials/dashboard",
-                 "/actions", "/alerts", f"/devices/{devices['ACC-SW-01']['id']}/edit",
+                 "/actions", "/alerts", "/drawio", f"/devices/{devices['ACC-SW-01']['id']}/edit",
                  "/devices/new", "/import/template.csv", "/export/devices.csv"):
         assert client.get(path).status_code == 200, path
 
@@ -154,3 +159,34 @@ def test_add_device_validation_and_check(client, monkeypatch):
     assert r.status_code == 303
     device_id = int(re.search(r"/devices/(\d+)", r.headers["location"]).group(1))
     assert repo.get_device(device_id)["status"] == "up"
+
+
+def test_drawio_export_import_flow(client):
+    devices = demo_round(client)
+    exported = client.get("/drawio/export.drawio?status=0&status=1&demo_devices=0&demo_devices=1")
+    assert exported.status_code == 200 and "CAM-A01" in exported.text and "#dc2626" in exported.text
+    # Add a camera to the drawing and change a VLAN, then upload it.
+    xml = exported.text.replace('name="CAM-B01" ip="10.10.21.101" type="ip_camera" vlan="21"',
+                                'name="CAM-B01" ip="10.10.21.101" type="ip_camera" vlan="99"')
+    xml = xml.replace("</root>", '<object id="newcam" label="CAM-GATE-B-01 10.10.30.5" ip="10.10.30.5">'
+                      '<mxCell vertex="1" parent="1" style="rounded=1;"><mxGeometry x="0" y="900" width="10" '
+                      'height="10" as="geometry"/></mxCell></object></root>')
+    r = client.post("/drawio/import", files={"file": ("pkfz.drawio", xml.encode(), "application/xml")})
+    assert "Only in the drawing" in r.text and "CAM-GATE-B-01" in r.text and "drawing says <code>99</code>" in r.text
+    token = re.search(r'name="token" value="([0-9a-f]+)"', r.text).group(1)
+    key = re.search(r'name="add" value="([^"]+)"', r.text).group(1)
+    r = client.post("/drawio/apply", data={"token": token, "add": key,
+                                           "update": str(devices["CAM-B01"]["id"])})
+    assert repo.get_device_by_name("CAM-GATE-B-01")["ip"] == "10.10.30.5"
+    assert repo.get_device_by_name("CAM-B01")["vlan"] == "99"
+
+
+def test_analog_camera_form(client):
+    setup_vault(client)
+    client.post("/settings/demo/load")
+    r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": ""})
+    assert "choose the DVR" in r.text
+    r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": "",
+                                          "uplink_switch": "DVR-01", "uplink_port": "CH8", "enabled": "on"},
+                    follow_redirects=False)
+    assert r.status_code == 303
