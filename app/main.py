@@ -359,7 +359,7 @@ async def device_read_recorder(device_id: int):
         return flash_redirect(f"/devices/{device_id}", "This recorder cannot be read yet. Link a login to it, and "
                                                        "set the vendor to Hikvision or Dahua (or leave it empty).",
                               "error")
-    snap = await run_in_threadpool(switchdata.collect_recorder, device)
+    snap = await run_in_threadpool(switchdata.collect_recorder, device, None, True)
     monitor.trigger()
     if snap and snap["ok"]:
         return flash_redirect(f"/devices/{device_id}", f"Read {len(snap['data'].get('channels', []))} channels.")
@@ -395,7 +395,7 @@ async def device_read_switch(device_id: int):
     if not device or not switchdata.is_collectable(device):
         return flash_redirect(f"/devices/{device_id}", "This device cannot be read as a switch. It needs to be a "
                                                        "Huawei switch with a login linked.", "error")
-    snap = await run_in_threadpool(switchdata.collect_switch, device)
+    snap = await run_in_threadpool(switchdata.collect_switch, device, None, True)
     monitor.trigger()
     if snap and snap["ok"]:
         return flash_redirect(f"/devices/{device_id}", f"Read {len(snap['data'].get('ports', {}))} ports from "
