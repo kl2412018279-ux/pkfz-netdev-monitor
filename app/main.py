@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, actions, alerts, config, csvio, db, demo, discovery, repo, switchdata
+from . import __version__, actions, alerts, config, csvio, db, demo, discovery, drawio, repo, switchdata
+from .recorders import STATES as CHANNEL_STATES
 from .demo import SCENARIOS
 from .monitor import get_interval, monitor
 from .vault import MIN_PASSWORD_LENGTH, vault
@@ -47,7 +48,8 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 templates.env.globals.update(app_name=config.APP_NAME, version=__version__, device_types=config.DEVICE_TYPES,
                              status_labels=STATUS_LABELS, scenarios=SCENARIOS, action_kinds=actions.KINDS,
-                             switch_types=config.SWITCH_TYPES)
+                             switch_types=config.SWITCH_TYPES, recorder_types=config.RECORDER_TYPES,
+                             channel_states=CHANNEL_STATES)
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +190,7 @@ def build_tree(devices: list[dict]) -> list[dict]:
     return roots
 
 
-UPSTREAM_RE = re.compile(r"^Cannot be reached because switch (.+) is down$")
+UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder) (.+) is down$")
 
 
 def names_down(devices: list[dict]) -> set[str]:
@@ -255,8 +257,9 @@ def device_new(request: Request, device_type: str = "ip_camera", ip: str = "", n
 
 
 def _switch_names(exclude: str = "") -> list[str]:
+    """Devices something can be plugged into: switches, and recorders (for analog cameras)."""
     return [d["name"] for d in repo.list_devices()
-            if d["device_type"] in config.SWITCH_TYPES and d["name"] != exclude]
+            if d["device_type"] in config.PARENT_TYPES and d["name"] != exclude]
 
 
 def _device_from_form(form) -> tuple[dict, list[str]]:
@@ -284,7 +287,13 @@ def _device_from_form(form) -> tuple[dict, list[str]]:
     if not data["name"]:
         errors.append("Give the device a name, for example CAM-GATE-A-01.")
     from .checks import valid_host
-    if not data["ip"]:
+    if data["device_type"] == "analog_camera":
+        if not data["uplink_switch"] or not data["uplink_port"]:
+            errors.append("An analog camera has no IP address: choose the DVR it is connected to in "
+                          "\"Plugged into\", and its channel number in \"Port / channel\" (e.g. CH5).")
+        if data["ip"] and not valid_host(data["ip"]):
+            errors.append(f"'{data['ip']}' is not a valid IP address.")
+    elif not data["ip"]:
         errors.append("Enter the device's IP address.")
     elif not valid_host(data["ip"]):
         errors.append(f"'{data['ip']}' is not a valid IP address.")
@@ -315,12 +324,47 @@ def device_detail(request: Request, device_id: int):
         return flash_redirect("/devices", "That device no longer exists.", "error")
     devices = repo.list_devices()
     children = [d for d in devices if d["uplink_switch"] == device["name"]]
-    switch_view = None
+    switch_view = recorder_view = None
     if device["device_type"] in config.SWITCH_TYPES:
         switch_view = _switch_view(device, devices)
+    if device["device_type"] in config.RECORDER_TYPES:
+        recorder_view = _recorder_view(device, devices)
     return render(request, "device_detail.html", device=device, latest=repo.latest_result(device_id),
                   history=repo.history(device_id), children=children, switch=switch_view,
-                  collectable=switchdata.is_collectable(device))
+                  recorder=recorder_view, collectable=switchdata.is_collectable(device),
+                  recorder_collectable=switchdata.is_recorder_collectable(device))
+
+
+def _recorder_view(device: dict, devices: list[dict]) -> dict | None:
+    snap = switchdata.get_snapshot(device["id"])
+    if not snap or snap["data"].get("kind") != "recorder":
+        return None
+    by_ip = {d["ip"]: d for d in devices if d["ip"]}
+    analog = {(d["uplink_switch"], switchdata.recorders.channel_number(d["uplink_port"])): d
+              for d in devices if d["device_type"] == "analog_camera"}
+    rows = []
+    for ch in snap["data"].get("channels", []):
+        if ch["kind"] == "ip":
+            linked = by_ip.get(ch["ip"])
+        else:
+            linked = analog.get((device["name"], switchdata.recorders.channel_number(ch["id"])))
+        rows.append({**ch, "device": linked})
+    return {"snap": snap, "rows": rows}
+
+
+@app.post("/devices/{device_id}/read-recorder")
+async def device_read_recorder(device_id: int):
+    device = repo.get_device(device_id)
+    if not device or not switchdata.is_recorder_collectable(device):
+        return flash_redirect(f"/devices/{device_id}", "This recorder cannot be read yet. Link a login to it, and "
+                                                       "set the vendor to Hikvision or Dahua (or leave it empty).",
+                              "error")
+    snap = await run_in_threadpool(switchdata.collect_recorder, device)
+    monitor.trigger()
+    if snap and snap["ok"]:
+        return flash_redirect(f"/devices/{device_id}", f"Read {len(snap['data'].get('channels', []))} channels.")
+    return flash_redirect(f"/devices/{device_id}", snap["error"] if snap else "Could not read the recorder.",
+                          "error")
 
 
 def _port_sort_key(name: str):
@@ -570,6 +614,80 @@ async def discovery_add(request: Request):
     monitor.trigger()
     return flash_redirect("/devices", f"Added {added} devices. Open each one to give it a proper name, "
                                       f"location and switch port.")
+
+
+# ---------------------------------------------------------------------------
+# draw.io
+# ---------------------------------------------------------------------------
+@app.get("/drawio", response_class=HTMLResponse)
+def drawio_page(request: Request):
+    return render(request, "drawio.html", result=None, token="", error="")
+
+
+@app.post("/drawio/import", response_class=HTMLResponse)
+async def drawio_import(request: Request, file: UploadFile):
+    data = await file.read(drawio.MAX_FILE + 1)
+    try:
+        parsed = drawio.parse(data, file.filename or "")
+    except drawio.DrawioError as exc:
+        return render(request, "drawio.html", result=None, token="", error=str(exc))
+    result = drawio.compare(parsed, repo.list_devices())
+    result.update(parsed=parsed, filename=file.filename or "diagram")
+    db.audit("drawio_read", f"{file.filename}: {len(parsed['nodes'])} shapes")
+    return render(request, "drawio.html", result=result, token=drawio.remember(result), error="")
+
+
+@app.post("/drawio/apply")
+async def drawio_apply(request: Request):
+    form = await request.form()
+    result = drawio.recall(form.get("token", ""))
+    if not result:
+        return flash_redirect("/drawio", "That drawing has expired. Upload it again.", "error")
+    add_keys, update_ids = set(form.getlist("add")), set(form.getlist("update"))
+    added = updated = 0
+    errors = []
+    for item in result["new"]:
+        n = item["node"]
+        if n["key"] not in add_keys or not item["importable"]:
+            continue
+        if repo.get_device_by_name(n["name"]):
+            errors.append(f"{n['name']}: a device with that name already exists.")
+            continue
+        data = repo.device_defaults(n["type"])
+        v = item["values"]
+        data.update(name=n["name"], ip=n["ip"], vlan=v["vlan"], location=v["location"],
+                    uplink_switch=v["uplink_switch"], uplink_port=v["uplink_port"], mac=n["mac"],
+                    vendor=n["vendor"], model=n["model"], notes=f"Imported from {result['filename']}")
+        repo.save_device(data)
+        added += 1
+    for m in result["matched"]:
+        d = m["device"]
+        if str(d["id"]) not in update_ids or not m["diffs"]:
+            continue
+        current = repo.get_device(d["id"])
+        if not current:
+            continue
+        data = {f: current[f] for f in repo.DEVICE_FIELDS}
+        for diff in m["diffs"]:
+            data[diff["field"]] = diff["drawing"]
+        repo.save_device(data, d["id"])
+        updated += 1
+    db.audit("drawio_import", f"{added} added, {updated} updated from {result['filename']}")
+    monitor.trigger()
+    msg = f"Added {added} and updated {updated} device(s) from the drawing."
+    if errors:
+        msg += " Skipped: " + " ".join(errors)
+    return flash_redirect("/devices", msg, "error" if errors and not (added or updated) else "ok")
+
+
+@app.get("/drawio/export.drawio")
+def drawio_export(status: int = 1, demo_devices: int = 1):
+    devices = [d for d in repo.list_devices() if demo_devices or not d.get("demo_scenario")]
+    xml = drawio.export(devices, with_status=bool(status))
+    db.audit("drawio_export", f"{len(devices)} devices")
+    stamp = db.now()[:10]
+    return Response(xml, media_type="application/xml",
+                    headers={"Content-Disposition": f"attachment; filename=pkfz-network-{stamp}.drawio"})
 
 
 # ---------------------------------------------------------------------------

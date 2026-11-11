@@ -22,6 +22,8 @@ SCENARIOS = {
     "video_down": "Video stream service stopped",
     "unstable": "Bad cable (packet loss, port errors)",
     "wrong_password": "Password was changed",
+    "recorder_login": "Camera password changed; NVR can no longer log in",
+    "video_loss": "Analog camera: no video signal (cable/power)",
     "switch_dead": "Switch lost power",
     "behind_dead_switch": "Connected to a dead switch",
 }
@@ -54,7 +56,7 @@ DEMO_CREDENTIALS = [
 def _device(name, dtype, ip, scenario="healthy", **kw):
     d = repo.device_defaults(dtype)
     d.update(name=name, ip=ip, demo_scenario=scenario, **kw)
-    d["mac"] = demo_mac(d)
+    d["mac"] = demo_mac(d) if ip else ""
     return d
 
 
@@ -73,11 +75,12 @@ def demo_devices(cred_ids: dict) -> list[dict]:
         _device("NVR-01", "nvr", "10.10.20.250", vendor="Hikvision", model="DS-7616NI",
                 location="Server room, rack 2", vlan="20", uplink_switch="CORE-SW-01", uplink_port="GE0/0/10",
                 credential_id=rec),
-        _device("DVR-01", "dvr", "10.10.21.250", vendor="Hikvision", model="DS-7208HQHI",
+        _device("DVR-01", "dvr", "10.10.21.250", vendor="Hikvision", model="DS-7216HQHI (hybrid)",
                 location="Server room, rack 2", vlan="21", uplink_switch="CORE-SW-02", uplink_port="GE0/0/10",
                 credential_id=rec),
     ]
-    special_a = {2: "port_shutdown", 4: "cable_unplugged", 5: "unstable", 7: "firmware_hang", 9: "wrong_vlan"}
+    special_a = {2: "port_shutdown", 4: "cable_unplugged", 5: "unstable", 6: "recorder_login", 7: "firmware_hang",
+                 9: "wrong_vlan"}
     for i in range(1, 11):
         out.append(_device(f"CAM-A{i:02d}", "ip_camera", f"10.10.20.{100 + i}", special_a.get(i, "healthy"),
                            vendor="Hikvision", model="DS-2CD2143G2", location=f"Gate A pole {i}", vlan="20",
@@ -91,6 +94,10 @@ def demo_devices(cred_ids: dict) -> list[dict]:
         out.append(_device(f"CAM-C{i:02d}", "ip_camera", f"10.10.22.{100 + i}", "behind_dead_switch",
                            vendor="Dahua", model="IPC-HFW2431S", location=f"Jetty {i}", vlan="22",
                            uplink_switch="ACC-SW-03", uplink_port=f"GE0/0/{i}", credential_id=cam))
+    for i in range(1, 8):
+        out.append(_device(f"ANA-{i:02d}", "analog_camera", "", "video_loss" if i == 3 else "healthy",
+                           vendor="Hikvision", model="DS-2CE16D0T", location=f"Warehouse 3 loading bay {i}",
+                           uplink_switch="DVR-01", uplink_port=f"CH{i}"))
     return out
 
 
@@ -301,3 +308,42 @@ def apply_fix(kind: str, switch: dict, port: str, devices: list[dict]) -> str:
             repo.save_device(data, d["id"])
             fixed.append(d["name"])
     return ", ".join(fixed)
+
+
+# ---------------------------------------------------------------------------
+# Simulated recorders
+# ---------------------------------------------------------------------------
+_CAMERA_CHANNEL_STATE = {
+    "cable_unplugged": ("offline", "networkUnreachable"), "port_shutdown": ("offline", "networkUnreachable"),
+    "wrong_vlan": ("offline", "networkUnreachable"), "switch_dead": ("offline", "networkUnreachable"),
+    "behind_dead_switch": ("offline", "networkUnreachable"), "firmware_hang": ("offline", "connectRemoteFail"),
+    "video_down": ("stream_failed", "ipcStreamFail"), "recorder_login": ("login_failed", "userNameOrPasswordError"),
+    "ip_conflict": ("ip_conflict", "ipcConflict"),
+}
+
+
+def simulate_recorder(recorder: dict, devices: list[dict]) -> tuple[bool, str, dict | None]:
+    s = recorder.get("demo_scenario") or "healthy"
+    if s in DEAD:
+        return False, "Could not reach the recorder's web interface: timed out (simulated)", None
+    channels = []
+    if recorder["name"] == "DVR-01":
+        analog = {d.get("uplink_port"): d for d in devices if d.get("uplink_switch") == recorder["name"]}
+        for i in range(1, 9):
+            d = analog.get(f"CH{i}")
+            if not d:
+                channels.append({"id": str(i), "kind": "analog", "name": "", "ip": "", "state": "not_used",
+                                 "detail": ""})
+                continue
+            lost = d.get("demo_scenario") == "video_loss"
+            channels.append({"id": str(i), "kind": "analog", "name": d["name"], "ip": "",
+                             "state": "no_video" if lost else "ok", "detail": "NO VIDEO" if lost else "1080P25"})
+        cams = [d for d in devices if d["name"].startswith("CAM-B")]
+    else:
+        cams = [d for d in devices if d["name"].startswith(("CAM-A", "CAM-C"))]
+    for n, d in enumerate(sorted(cams, key=lambda x: x["name"]), start=1):
+        state, detail = _CAMERA_CHANNEL_STATE.get(d.get("demo_scenario") or "healthy", ("ok", "connect"))
+        channels.append({"id": str(n), "kind": "ip", "name": d["name"], "ip": d["ip"], "state": state,
+                         "detail": detail})
+    return True, "", {"kind": "recorder", "vendor": "Hikvision", "model": recorder.get("model", ""),
+                      "firmware": "V4.30.085 (simulated)", "channels": channels}

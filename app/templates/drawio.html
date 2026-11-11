@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Diagram · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Network diagram (draw.io)</h1>
+
+<div class="grid-2">
+  <form method="post" action="/drawio/import" enctype="multipart/form-data" class="card stack">
+    <h2>Check a drawing against the real network</h2>
+    <p class="small">Upload the network drawing made in <strong>draw.io</strong> (diagrams.net). Each box is read as a
+      device (name, IP, type) and each line as "plugged into". Then you see which devices match, what is different
+      between the drawing and the records, and what is missing on either side.</p>
+    <input type="file" name="file" accept=".drawio,.xml,.png,.svg" required>
+    <p class="hint">Accepted: <code>.drawio</code> / <code>.xml</code>, or a <code>.png</code> / <code>.svg</code>
+      exported from draw.io with "Include a copy of my diagram" ticked. Nothing is changed until you choose what to
+      import on the next screen.</p>
+    <div><button class="btn btn-primary" data-busy="Reading&hellip;">Read drawing</button></div>
+    {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+  </form>
+
+  <div class="card stack">
+    <h2>Create a drawing from the device list</h2>
+    <p class="small">Download a diagram of every device, laid out core switch &rarr; access switches &rarr; cameras,
+      with port numbers on the lines. Open it at <strong>app.diagrams.net</strong> (or the draw.io desktop app) to
+      view, edit, or print it.</p>
+    <form method="get" action="/drawio/export.drawio" class="stack">
+      <input type="hidden" name="status" value="0">
+      <label class="check"><input type="checkbox" name="status" value="1" checked>
+        <span>Colour the boxes by current status (green / amber / red)</span></label>
+      <input type="hidden" name="demo_devices" value="0">
+      <label class="check"><input type="checkbox" name="demo_devices" value="1" checked>
+        <span>Include demo devices</span></label>
+      <div><button class="btn">Download .drawio file</button></div>
+    </form>
+    <p class="hint">Tip: each box keeps the device's details (IP, type, VLAN, location) as draw.io properties
+      (right-click &rarr; Edit Data), so a drawing made here can be uploaded again later to check for changes.</p>
+  </div>
+</div>
+
+{% if result %}
+<div class="card">
+  <h2>{{ result.filename }}: {{ result.parsed.nodes|length }} devices and {{ result.parsed.links|length }} connections found
+    {% if result.parsed.pages|length > 1 %}<span class="muted small">on {{ result.parsed.pages|length }} pages</span>{% endif %}</h2>
+  <div class="summary">
+    <div class="sum sum-up"><span class="num">{{ result.matched|selectattr('diffs', 'equalto', [])|list|length }}</span><span>Match the records</span></div>
+    <div class="sum sum-warning"><span class="num">{{ result.matched|rejectattr('diffs', 'equalto', [])|list|length }}</span><span>Different from records</span></div>
+    <div class="sum sum-unknown"><span class="num">{{ result.new|length }}</span><span>Only in the drawing</span></div>
+    <div class="sum sum-down"><span class="num">{{ result.missing|length }}</span><span>Not in the drawing</span></div>
+  </div>
+  {% if result.parsed.skipped %}<p class="muted small">{{ result.parsed.skipped }} shape(s) were ignored (text labels or shapes without a name or IP).</p>{% endif %}
+</div>
+
+<form method="post" action="/drawio/apply">
+<input type="hidden" name="token" value="{{ token }}">
+
+{% set differing = result.matched|rejectattr('diffs', 'equalto', [])|list %}
+{% if differing %}
+<div class="card">
+  <h2>Different between the drawing and the records</h2>
+  <p class="small muted">Tick a device to update its record to match the drawing. Leave it unticked if the records
+    are right and the drawing is out of date.</p>
+  <div class="table-wrap">
+  <table class="table compact">
+    <thead><tr><th></th><th>Device</th><th>Status now</th><th>What differs</th></tr></thead>
+    <tbody>
+    {% for m in differing %}
+    <tr>
+      <td><input type="checkbox" name="update" value="{{ m.device.id }}"></td>
+      <td><a href="/devices/{{ m.device.id }}"><strong>{{ m.device.name }}</strong></a>
+        <div class="muted small">matched by {{ m.how }}{% if m.node.name != m.device.name %}: called "{{ m.node.name }}" in the drawing{% endif %}</div></td>
+      <td>{{ status_labels.get(m.device.status, m.device.status) }}</td>
+      <td class="small">{% for d in m.diffs %}<div><strong>{{ d.label }}:</strong> drawing says <code>{{ d.drawing }}</code>,
+        records say <code>{{ d.records or '(empty)' }}</code></div>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+
+{% if result.new %}
+<div class="card">
+  <h2>Only in the drawing</h2>
+  <p class="small muted">These are in the drawing but not in the device list. Tick the ones to add. After adding, they are
+    checked like any other device, which shows whether they really exist on the network.</p>
+  <div class="table-wrap">
+  <table class="table compact">
+    <thead><tr><th><input type="checkbox" data-check-all="add"></th><th>Name</th><th>IP</th><th>Looks like</th><th>Plugged into</th><th>Location</th></tr></thead>
+    <tbody>
+    {% for x in result.new %}
+    <tr>
+      <td>{% if x.importable %}<input type="checkbox" name="add" value="{{ x.node.key }}">{% endif %}</td>
+      <td><strong>{{ x.node.name }}</strong></td>
+      <td class="mono">{{ x.node.ip or '' }}{% if not x.importable %}<span class="muted small">no IP in the drawing: add it by hand</span>{% endif %}</td>
+      <td>{{ device_types.get(x.node.type, x.node.type) }}</td>
+      <td>{{ x.values.uplink_switch }}{% if x.values.uplink_port %} / {{ x.values.uplink_port }}{% endif %}</td>
+      <td>{{ x.values.location }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+
+{% if result.missing %}
+<div class="card">
+  <h2>In the device list but not in the drawing</h2>
+  <p class="small muted">The drawing is probably out of date for these (or they are drawn without a matching name or IP).</p>
+  <ul class="plain">{% for d in result.missing %}
+    <li><a href="/devices/{{ d.id }}">{{ d.name }}</a> <span class="muted small">{{ d.ip }} &middot; {{ status_labels.get(d.status, d.status) }}</span></li>
+  {% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if differing or result.new %}
+<div class="card actions">
+  <button class="btn btn-primary">Apply selected changes</button>
+  <span class="muted small">Only ticked rows are changed.</span>
+</div>
+{% endif %}
+</form>
+{% endif %}
+{% endblock %}

@@ -32,14 +32,28 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
 - **Email alerts** (e.g. via Gmail): sent only after a device fails several checks in a row, grouped by root
   cause, with recovery emails. If almost everything goes down at once, you get one email telling you to check
   the laptop's own network connection instead of 30 separate alerts.
+- **NVR/DVR channel status** (Hikvision and Dahua, read over their web interface): which channels are
+  recording, and why the others are not, for example:
+  - *"No video from ANA-03"*: an analog camera behind the DVR lost its signal (coax cable, BNC connector or
+    power supply).
+  - *"NVR-01 cannot log in to this camera, so it is not recorded"*: the camera works, but its password was
+    changed and the recorder still uses the old one.
+  - *"NVR-01 cannot reach this camera"*: the IP saved in the recorder is wrong, or the VLANs don't allow it.
+- **Analog cameras** can be added without an IP address: link them to their DVR and channel number.
+- **draw.io diagrams**:
+  - *Check a drawing*: upload a `.drawio` file (or a `.png`/`.svg` exported from draw.io with the diagram
+    included). Every box is read as a device and every line as "plugged into". You see which devices match,
+    what differs between the drawing and the records (IP, VLAN, port, switch), what is only in the drawing,
+    and what the drawing is missing. Tick what to import or update; nothing changes until you apply.
+  - *Create a drawing*: download a `.drawio` diagram of the whole network (core → access → cameras, port
+    numbers on the lines, boxes coloured by live status). It opens in draw.io / diagrams.net, and can be
+    uploaded again later to check for changes.
 - **Logins vault**: usernames and passwords stored **encrypted** with your master password. Devices that
   share a password share one profile. Every time a password is shown, it is recorded in the activity log.
 - **Discovery**: scan a network range to find devices and their IP addresses, MAC addresses and vendors, and
   a guess of what each device is (like Zenmap, but guided). Add them with one click.
 - **Import/export** the device list as a CSV spreadsheet (Excel).
 - **Demo mode**: a simulated network with typical faults, to try everything at home.
-
-Coming next: NVR/DVR channel status (for the analog cameras behind the DVR), and draw.io import/export.
 
 ## Install and run on Windows
 
@@ -69,6 +83,16 @@ Keep the black `run.bat` window open while monitoring; close it to stop.
    from the switch's ARP table when possible. These are what make wrong-VLAN and IP-conflict detection work.
 6. Remove the demo devices in **Settings**.
 
+### Recorders (NVR/DVR)
+
+1. Create a login profile for the recorders, and link it to each NVR/DVR.
+2. Set the vendor to **Hikvision** or **Dahua** (or leave it empty to auto-detect). If the recorder's web page
+   is not on port 80, set the web port on its Edit page.
+3. Open the recorder's page and press **Read recorder now**. The channel table shows every channel and the
+   recorder's own reason when there is no video.
+4. Add each analog camera as type **Analog camera**: choose the DVR under "Plugged into" and its channel
+   (e.g. `CH5`) under "Port / channel". IP cameras are matched to recorder channels by their IP address.
+
 ### Email alerts (Gmail)
 
 1. In the Gmail account that will send the alerts, turn on **2-Step Verification**, then create an
@@ -96,7 +120,7 @@ inventory. The passwords inside it are encrypted and unreadable without the mast
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt      # Windows: .venv\Scripts\pip
-.venv/bin/python -m pytest      # includes a fake Huawei SSH switch (tests/fake_huawei.py)
+.venv/bin/python -m pytest      # includes a fake Huawei SSH switch and a fake Hikvision recorder
 .venv/bin/python run.py
 ```
 
@@ -114,6 +138,9 @@ Project layout:
 | `app/evidence.py` | Diagnosis rules that use switch data (VLAN, port, PoE, MAC/ARP) |
 | `app/actions.py` | Fixes: planning, safety checks, running only after approval |
 | `app/alerts.py` | Email alerts: thresholds, grouping, sending |
+| `app/recorders.py` | Hikvision ISAPI / Dahua CGI channel status readers |
+| `app/recorder_rules.py` | Diagnosis for analog cameras, recorders, and recorder-vs-camera problems |
+| `app/drawio.py` | draw.io import (plain, compressed, PNG/SVG), comparison, export with layout |
 | `app/demo.py` | Simulated demo network |
 | `app/csvio.py` | CSV import/export |
 | `app/main.py` | Web pages and API |

@@ -13,7 +13,8 @@
         {% endfor %}
       </select></label>
     <label>Name <input name="name" value="{{ device.name }}" required placeholder="e.g. CAM-GATE-A-01"></label>
-    <label>IP address <input name="ip" value="{{ device.ip }}" required placeholder="e.g. 192.168.20.101" class="mono"></label>
+    <label>IP address <input name="ip" value="{{ device.ip }}" placeholder="e.g. 192.168.20.101" class="mono">
+      <span class="hint" id="ip-hint">Analog cameras have no IP address: leave it empty and link the DVR channel below.</span></label>
     <label>Vendor <input name="vendor" value="{{ device.vendor }}" placeholder="Huawei, Hikvision, Dahua&hellip;"></label>
     <label>Model <input name="model" value="{{ device.model }}" placeholder="e.g. S5300"></label>
     <label>MAC address <span class="hint">optional</span><input name="mac" value="{{ device.mac }}" class="mono"></label>
@@ -21,7 +22,7 @@
 
   <fieldset>
     <legend>Where is it?</legend>
-    <label>Plugged into switch
+    <label>Plugged into (switch, or DVR for analog cameras)
       <select name="uplink_switch">
         <option value="">— not linked —</option>
         {% for s in switches %}<option value="{{ s }}" {{ 'selected' if device.uplink_switch == s }}>{{ s }}</option>{% endfor %}
@@ -29,7 +30,7 @@
         <option value="{{ device.uplink_switch }}" selected>{{ device.uplink_switch }} (not found)</option>{% endif %}
       </select>
       <span class="hint">Used to tell "camera broken" apart from "switch broken".</span></label>
-    <label>Switch port <input name="uplink_port" value="{{ device.uplink_port }}" placeholder="e.g. GE0/0/7"></label>
+    <label>Switch port / DVR channel <input name="uplink_port" value="{{ device.uplink_port }}" placeholder="e.g. GE0/0/7, or CH5 for a DVR"></label>
     <label>VLAN <input name="vlan" value="{{ device.vlan }}" placeholder="e.g. 20"></label>
     <label>Physical location <input name="location" value="{{ device.location }}" placeholder="e.g. Gate A, pole 3"></label>
   </fieldset>
@@ -88,7 +89,7 @@
   // Suggest sensible checks when the type changes on a new device.
   const defaults = {
     core_switch: [1,1,0,0], access_switch: [1,1,0,0], switch: [1,1,0,0], ip_camera: [1,0,1,1], nvr: [1,0,1,1],
-    dvr: [1,0,1,1], router: [1,1,1,0], server: [1,0,0,0], other: [1,0,0,0]};
+    dvr: [1,0,1,1], analog_camera: [0,0,0,0], router: [1,1,1,0], server: [1,0,0,0], other: [1,0,0,0]};
   {% if not device_id %}
   document.getElementById('device_type').addEventListener('change', e => {
     const d = defaults[e.target.value] || [1,0,0,0];

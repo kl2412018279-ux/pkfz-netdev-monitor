@@ -15,7 +15,7 @@
 <a class="tile st-border-{{ d.status }}" href="/devices/{{ d.id }}" title="{{ d.headline or '' }}">
   <div class="tile-head">{{ dot(d.status) }} <strong>{{ d.name }}</strong>
     {% if d.demo_scenario %}<span class="tag">DEMO</span>{% endif %}</div>
-  <div class="muted small">{{ d.ip }}{% if d.uplink_port %} &middot; {{ d.uplink_port }}{% endif %}</div>
+  <div class="muted small">{{ d.ip or 'analog' }}{% if d.uplink_port %} &middot; {{ d.uplink_port }}{% endif %}</div>
   {% if d.status in ('down', 'warning') %}<div class="tile-why">{{ d.headline }}</div>{% endif %}
 </a>
 {%- endmacro %}

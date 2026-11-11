@@ -20,8 +20,11 @@ def get_interval() -> int:
     return max(config.MIN_CHECK_INTERVAL, value)
 
 
-def run_device_checks(device: dict) -> list[dict]:
+def run_device_checks(device: dict, facts=None) -> list[dict]:
     """Run the enabled checks for one device (simulated for demo devices)."""
+    if device["device_type"] == "analog_camera":
+        from .recorder_rules import channel_check
+        return [channel_check(device, facts)]
     if device.get("demo_scenario"):
         return demo.simulate(device)
 
@@ -43,9 +46,9 @@ def run_device_checks(device: dict) -> list[dict]:
     return out
 
 
-def _safe_checks(device: dict) -> list[dict]:
+def _safe_checks(device: dict, facts=None) -> list[dict]:
     try:
-        return run_device_checks(device)
+        return run_device_checks(device, facts)
     except Exception as exc:  # never let one device stop the whole round
         log.exception("checks failed for %s", device["name"])
         return [checks.result("internal", "Monitor", checks.ERROR, "The check itself crashed.", repr(exc))]
@@ -101,21 +104,32 @@ class Monitor:
                     self.run_round()
                 except Exception:
                     log.exception("monitor round failed")
-            self._wake.wait(get_interval())
+            try:
+                interval = get_interval()
+            except Exception:  # e.g. database briefly locked: never let the monitor thread die
+                log.exception("could not read the check interval")
+                interval = config.DEFAULT_CHECK_INTERVAL
+            self._wake.wait(interval)
             self._wake.clear()
 
     def run_round(self) -> int:
         with self._round_lock:
             self.running_round = True
             try:
-                devices = [d for d in repo.list_devices() if d["enabled"]]
-                with ThreadPoolExecutor(max_workers=config.MAX_PARALLEL_CHECKS) as pool:
-                    all_results = list(pool.map(_safe_checks, devices))
                 inventory = repo.list_devices()
+                try:
+                    switchdata.collect_recorders(inventory)  # cheap: one web request per recorder
+                except Exception:
+                    log.exception("reading recorders failed")
+                facts = switchdata.build_facts(inventory)
+                devices = [d for d in inventory if d["enabled"]]
+                with ThreadPoolExecutor(max_workers=config.MAX_PARALLEL_CHECKS) as pool:
+                    all_results = list(pool.map(lambda d: _safe_checks(d, facts), devices))
                 ctx = NetworkContext(
                     reachable={d["name"]: is_reachable(r) for d, r in zip(devices, all_results)},
                     uplink={d["name"]: d["uplink_switch"] for d in inventory},
-                    facts=switchdata.build_facts(inventory),
+                    facts=facts,
+                    types={d["name"]: d["device_type"] for d in inventory},
                 )
                 for device, results in zip(devices, all_results):
                     _store(device, results, ctx)
@@ -132,13 +146,15 @@ class Monitor:
         device = repo.get_device(device_id)
         if not device:
             return
-        results = _safe_checks(device)
         # Use the latest known state of every other device for the neighbour rules.
         others = repo.list_devices()
+        facts = switchdata.build_facts(others)
+        results = _safe_checks(device, facts)
         ctx = NetworkContext(
             reachable={d["name"]: d["status"] != "down" for d in others if d["status"] in ("up", "warning", "down")},
             uplink={d["name"]: d["uplink_switch"] for d in others},
-            facts=switchdata.build_facts(others),
+            facts=facts,
+            types={d["name"]: d["device_type"] for d in others},
         )
         ctx.reachable[device["name"]] = is_reachable(results)
         _store(device, results, ctx)
