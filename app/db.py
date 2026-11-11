@@ -100,6 +100,16 @@ CREATE TABLE IF NOT EXISTS alert_log (
     error      TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS port_baseline (
+    device_id   INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    port        TEXT NOT NULL,      -- short form, e.g. GE1/0/7
+    link_type   TEXT NOT NULL DEFAULT '',
+    vlan        TEXT NOT NULL DEFAULT '',
+    trunk_vlans TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (device_id, port)
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id     INTEGER PRIMARY KEY,
     at     TEXT NOT NULL,

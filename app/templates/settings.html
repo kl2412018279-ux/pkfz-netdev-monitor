@@ -20,17 +20,6 @@
       <button class="btn">Save</button>
     </form>
 
-    <div class="card stack">
-      <h2>Demo devices</h2>
-      <p class="small">A simulated network (2 core switches, 3 access switches, 23 cameras, an NVR and a DVR) with
-        typical faults (cable unplugged, port switched off, wrong VLAN, IP conflict, frozen firmware, bad cable), so you can see how problems are explained. No real network traffic is sent.</p>
-      {% if has_demo %}
-      <form method="post" action="/settings/demo/remove" data-confirm="Remove all demo devices?">
-        <button class="btn btn-danger">Remove demo devices</button></form>
-      {% else %}
-      <form method="post" action="/settings/demo/load"><button class="btn">Load demo devices</button></form>
-      {% endif %}
-    </div>
 
     <form method="post" action="/settings/password" class="card stack">
       <h2>Change master password</h2>

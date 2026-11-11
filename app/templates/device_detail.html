@@ -84,15 +84,19 @@
       {% if snap.data.warnings %}{% for w in snap.data.warnings %}<div class="flash flash-error">{{ w }}</div>{% endfor %}{% endif %}
       <div class="table-wrap">
       <table class="table compact small ports hide-unused">
-        <thead><tr><th>Port</th><th>Link</th><th>VLAN</th><th>PoE</th><th>Errors</th><th>Connected</th><th>Fix</th></tr></thead>
+        <thead><tr><th>Port</th><th>Link</th><th>VLAN</th>{% if switch.documented %}<th>Documented</th>{% endif %}<th>PoE</th><th>Errors</th><th>Connected</th><th>Fix</th></tr></thead>
         <tbody>
         {% for r in switch.rows %}
-        {% set unused = r.phy != 'up' and not r.admin_down and not r.recorded and not r.in_errors %}
+        {% set unused = r.phy != 'up' and not r.admin_down and not r.recorded and not r.in_errors and not r.doc_diffs %}
         <tr class="{{ 'port-off' if r.phy != 'up' }} {{ 'port-unused' if unused }}">
           <td class="mono nowrap">{{ r.short }}</td>
           <td class="nowrap">{% if r.admin_down %}<span class="badge st-warning">switched off</span>
             {% elif r.phy == 'up' %}<span class="badge st-up">up</span>{% else %}<span class="badge st-unknown">no link</span>{% endif %}</td>
           <td class="nowrap">{{ r.pvid }}{% if r.link_type and r.link_type != 'access' %} <span class="muted">({{ r.link_type }})</span>{% endif %}</td>
+          {% if switch.documented %}<td class="nowrap">{% if r.doc and (r.doc.link_type or r.doc.vlan) %}
+            {% if r.doc_diffs %}<span class="err" title="{% for x in r.doc_diffs %}{{ x.what }}: documented {{ x.documented }}, now {{ x.live }}. {% endfor %}">&#10007; {{ r.doc.vlan }} {{ r.doc.link_type }}</span>
+            {% else %}<span class="muted">&#10003; {{ r.doc.vlan }} {{ r.doc.link_type }}</span>{% endif %}
+            {% else %}<span class="muted">&ndash;</span>{% endif %}</td>{% endif %}
           <td class="nowrap">{% if r.poe_power is none %}<span class="muted">&ndash;</span>{% else %}{{ r.poe_power }}{% if r.poe_status %} <span class="muted">{{ r.poe_status }}</span>{% endif %}{% endif %}</td>
           <td>{% if r.in_errors %}<span class="{{ 'err' if (r.error_delta or 0) > 0 or r.in_errors > 1000 }}">{{ r.in_errors }}</span>{% if r.error_delta %} <span class="muted">(+{{ r.error_delta }})</span>{% endif %}{% else %}<span class="muted">0</span>{% endif %}</td>
           <td>

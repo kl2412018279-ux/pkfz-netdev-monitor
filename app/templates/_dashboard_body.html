@@ -14,17 +14,15 @@
   </div>
 </section>
 
-{% if has_demo %}<div class="callout small">Showing <strong>simulated demo devices</strong> (marked DEMO). Remove them in
-  <a href="/settings">Settings</a> when you start adding real ones.</div>{% endif %}
 
 {% if not devices %}
 <div class="card empty">
   <h2>No devices yet</h2>
   <p>Add the switches, cameras and recorders you want to watch.</p>
-  <p><a class="btn btn-primary" href="/discovery">Scan the network</a>
-     <a class="btn" href="/import">Import a spreadsheet</a>
+  <p><a class="btn btn-primary" href="/import">Import the device list</a>
+     <a class="btn" href="/drawio">Upload the drawing</a>
+     <a class="btn" href="/discovery">Scan the network</a>
      <a class="btn" href="/devices/new">Add one device</a></p>
-  <form method="post" action="/settings/demo/load"><button class="btn btn-ghost">Or load demo devices to try it out</button></form>
 </div>
 {% endif %}
 

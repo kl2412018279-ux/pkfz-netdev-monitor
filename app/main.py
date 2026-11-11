@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, actions, alerts, config, csvio, db, demo, discovery, drawio, repo, switchdata
+from . import __version__, actions, alerts, baseline, config, csvio, db, demo, discovery, drawio, repo, switchdata
 from .recorders import STATES as CHANNEL_STATES
 from .demo import SCENARIOS
 from .monitor import get_interval, monitor
@@ -37,6 +37,8 @@ state = State()
 @asynccontextmanager
 async def lifespan(_app):
     db.init_db()
+    if demo.has_demo():
+        demo.remove_demo()  # the simulated network is only for automated tests, never shown in the app
     discovery.load_custom_oui(config.DATA_DIR / "oui_custom.csv")
     monitor.start()  # waits idle until the vault is unlocked
     yield
@@ -190,7 +192,7 @@ def build_tree(devices: list[dict]) -> list[dict]:
     return roots
 
 
-UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder) (.+) is down$")
+UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder|wireless bridge|firewall/router) (.+) is down$")
 
 
 def names_down(devices: list[dict]) -> set[str]:
@@ -217,8 +219,7 @@ def dashboard_context() -> dict:
         d["affected"] = affected.get(d["name"], [])
     problems.sort(key=lambda d: (d["status"] != "down", -len(d["affected"]), d["name"]))
     return {"devices": devices, "counts": counts, "problems": problems, "tree": build_tree(devices),
-            "running": monitor.running_round, "last_round": monitor.last_round, "interval": get_interval(),
-            "has_demo": demo.has_demo()}
+            "running": monitor.running_round, "last_round": monitor.last_round, "interval": get_interval()}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -380,13 +381,16 @@ def _switch_view(device: dict, devices: list[dict]) -> dict | None:
     for d in devices:
         if d["uplink_switch"] == device["name"] and d["uplink_port"]:
             recorded.setdefault(switchdata.normalize_port(d["uplink_port"]), []).append(d)
+    documented = baseline.for_device(device["id"])
     rows = []
     for name in sorted(snap["data"].get("ports", {}), key=_port_sort_key):
         port = snap["data"]["ports"][name]
+        doc = documented.get(name)
+        diffs = baseline.compare_port(doc, port) if doc and (doc["link_type"] or doc["vlan"]) else []
         rows.append({"short": name, **port, "seen": switchdata.port_neighbours(facts, device["name"], name),
-                     "recorded": recorded.get(name, []),
+                     "recorded": recorded.get(name, []), "doc": doc, "doc_diffs": diffs,
                      "uplink": (device["name"], name) in facts.uplink_ports})
-    return {"snap": snap, "rows": rows, "fresh": facts.is_fresh(device["name"])}
+    return {"snap": snap, "rows": rows, "fresh": facts.is_fresh(device["name"]), "documented": len(documented)}
 
 
 @app.post("/devices/{device_id}/read-switch")
@@ -654,10 +658,12 @@ async def drawio_apply(request: Request):
             errors.append(f"{n['name']}: a device with that name already exists.")
             continue
         data = repo.device_defaults(n["type"])
-        v = item["values"]
+        v = item["drawn"]
         data.update(name=n["name"], ip=n["ip"], vlan=v["vlan"], location=v["location"],
                     uplink_switch=v["uplink_switch"], uplink_port=v["uplink_port"], mac=n["mac"],
-                    vendor=n["vendor"], model=n["model"], notes=f"Imported from {result['filename']}")
+                    vendor=n["vendor"], model=n["model"],
+                    notes=f"Imported from {result['filename']}"
+                          + (f"\nUplink cable (from the drawing): {n['cable']}" if n.get("cable") else ""))
         repo.save_device(data)
         added += 1
     for m in result["matched"]:
@@ -681,7 +687,7 @@ async def drawio_apply(request: Request):
 
 
 @app.get("/drawio/export.drawio")
-def drawio_export(status: int = 1, demo_devices: int = 1):
+def drawio_export(status: int = 1, demo_devices: int = 0):
     devices = [d for d in repo.list_devices() if demo_devices or not d.get("demo_scenario")]
     xml = drawio.export(devices, with_status=bool(status))
     db.audit("drawio_export", f"{len(devices)} devices")
@@ -695,7 +701,8 @@ def drawio_export(status: int = 1, demo_devices: int = 1):
 # ---------------------------------------------------------------------------
 @app.get("/import", response_class=HTMLResponse)
 def import_page(request: Request):
-    return render(request, "import.html", report=None, columns=csvio.COLUMNS)
+    return render(request, "import.html", report=None, ports_report=None, columns=csvio.COLUMNS,
+                  documented=baseline.summary())
 
 
 @app.post("/import", response_class=HTMLResponse)
@@ -708,7 +715,32 @@ async def import_submit(request: Request, file: UploadFile):
     report = csvio.import_csv(text)
     db.audit("csv_import", f"{report['added']} added, {report['updated']} updated")
     monitor.trigger()
-    return render(request, "import.html", report=report, columns=csvio.COLUMNS)
+    return render(request, "import.html", report=report, ports_report=None, columns=csvio.COLUMNS,
+                  documented=baseline.summary())
+
+
+@app.post("/import/ports", response_class=HTMLResponse)
+async def import_ports(request: Request):
+    form = await request.form()
+    text = (form.get("text") or "").strip()
+    upload = form.get("file")
+    if not text and upload is not None and getattr(upload, "filename", ""):
+        raw = await upload.read()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")
+    report = baseline.import_sheet(text) if text else {"switches": 0, "ports": 0, "unknown": [], "empty": [],
+                                                       "nothing": True}
+    monitor.trigger(read_switches=True)
+    return render(request, "import.html", report=None, ports_report=report, columns=csvio.COLUMNS,
+                  documented=baseline.summary())
+
+
+@app.post("/import/ports/clear")
+def import_ports_clear():
+    baseline.clear_all()
+    return flash_redirect("/import", "Documented port settings removed.")
 
 
 @app.get("/import/template.csv")
@@ -730,8 +762,7 @@ def export_devices():
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     return render(request, "settings.html", interval=get_interval(), min_interval=config.MIN_CHECK_INTERVAL,
-                  switch_interval=switchdata.get_switch_interval(),
-                  has_demo=demo.has_demo(), audit=repo.audit_log(100), min_len=MIN_PASSWORD_LENGTH,
+                  switch_interval=switchdata.get_switch_interval(), audit=repo.audit_log(100), min_len=MIN_PASSWORD_LENGTH,
                   data_dir=str(config.DATA_DIR))
 
 
@@ -748,21 +779,6 @@ def settings_switch_interval(interval: int = Form(...)):
     value = max(60, min(3600, interval))
     db.set_setting("switch_interval", str(value))
     return flash_redirect("/settings", f"Switches will be read every {value} seconds.")
-
-
-@app.post("/settings/demo/load")
-def settings_demo_load():
-    n = demo.load_demo()
-    monitor.trigger(read_switches=True)
-    if not n:
-        return flash_redirect("/settings", "Demo devices are already loaded.")
-    return flash_redirect("/", f"Loaded {n} simulated demo devices. The first results appear in a few seconds.")
-
-
-@app.post("/settings/demo/remove")
-def settings_demo_remove():
-    n = demo.remove_demo()
-    return flash_redirect("/settings", f"Removed {n} demo devices.")
 
 
 @app.post("/settings/password")

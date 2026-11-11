@@ -45,8 +45,6 @@
         <span>Also alert on warnings (unstable cable, password changed&hellip;)</span></label>
       <label class="check"><input type="checkbox" name="alert_recovery" {{ 'checked' if cfg.alert_recovery in ('1', 'on') }}>
         <span>Email when a device recovers</span></label>
-      <label class="check"><input type="checkbox" name="alert_demo" {{ 'checked' if cfg.alert_demo in ('1', 'on') }}>
-        <span>Include demo devices (to try it out)</span></label>
     </fieldset>
 
     <div class="full actions"><button class="btn btn-primary">Save</button></div>

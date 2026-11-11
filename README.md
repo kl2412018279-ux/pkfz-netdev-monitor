@@ -14,7 +14,7 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
   - **SSH login**: can we log in with the saved username/password? (switches)
   - **Web page**: does the device's web interface open?
   - **Video stream (RTSP)**: is the camera/recorder actually serving video?
-- **Reads the Huawei switches** (S5300 series) every 5 minutes using read-only `display` commands: port
+- **Reads the Huawei switches** (S5300, S5731, S5735 and similar VRP switches) every 5 minutes using read-only `display` commands: port
   link, switched-off ports, VLAN per port, PoE power, cable error counters, MAC/ARP tables and LLDP neighbours.
 - **Diagnosis in plain words**, using both the device checks and the switch data, for example:
   - *"Port GE0/0/2 on ACC-SW-01 is switched off"*: someone disabled the port.
@@ -25,6 +25,10 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
   - *"Cable errors on port GE0/0/5"*: a bad cable or connector.
   - *"Everything on switch ACC-SW-03 is unreachable"*: the switch is the problem, not 4 separate cameras.
   - *"On the network, but its software is not responding"*: frozen firmware. Power-cycle it.
+- **Documented port settings**: import the VLAN sheet (paste it straight from Excel). Every switch read is
+  compared with it, port by port (link type, VLAN, allowed trunk VLANs), and any change is reported, e.g.
+  *"GE1/0/8: VLAN 30 (documented 20)"*, with an approval-only fix to move it back. The sheet also gives the
+  expected VLAN of devices plugged into those ports.
 - **Fixes that need your approval**: power-cycle a camera over PoE, restart a port, turn a switched-off
   port back on, or move a port back to the right VLAN. The tool shows what will happen and the exact switch
   commands, and runs them **only after you tick the confirmation box and approve**. Ports that lead to other
@@ -53,7 +57,6 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
 - **Discovery**: scan a network range to find devices and their IP addresses, MAC addresses and vendors, and
   a guess of what each device is (like Zenmap, but guided). Add them with one click.
 - **Import/export** the device list as a CSV spreadsheet (Excel).
-- **Demo mode**: a simulated network with typical faults, to try everything at home.
 
 ## Using it on the real network
 
@@ -69,7 +72,7 @@ adding switches, cameras, recorders, the draw.io drawing and email alerts.
 3. Double-click **`run.bat`**. The first start installs what it needs (about a minute, needs internet).
 4. Your browser opens at <http://127.0.0.1:8470>. Create your **master password**. Write it down: if you
    forget it, the saved passwords cannot be recovered.
-5. Click **Load demo devices** to explore, or go straight to adding real devices.
+5. Add your logins, then import the device list (see [REAL-NETWORK-GUIDE.md](REAL-NETWORK-GUIDE.md)).
 
 Keep the black `run.bat` window open while monitoring; close it to stop.
 
@@ -100,7 +103,7 @@ Your `data` folder is never touched by updates, and is never uploaded to GitHub.
    page and press **Read switch now** to check that its ports appear.
 5. Fill in each device's **VLAN** and **MAC address** if you know them. The MAC is filled in automatically
    from the switch's ARP table when possible. These are what make wrong-VLAN and IP-conflict detection work.
-6. Remove the demo devices in **Settings**.
+6. Import the VLAN sheet under **Import → Documented port settings** (paste it from Excel).
 
 ### Recorders (NVR/DVR)
 
@@ -159,8 +162,9 @@ Project layout:
 | `app/alerts.py` | Email alerts: thresholds, grouping, sending |
 | `app/recorders.py` | Hikvision ISAPI / Dahua CGI channel status readers |
 | `app/recorder_rules.py` | Diagnosis for analog cameras, recorders, and recorder-vs-camera problems |
+| `app/baseline.py` | Documented port settings (VLAN sheet): import, compare with live switches |
 | `app/drawio.py` | draw.io import (plain, compressed, PNG/SVG), comparison, export with layout |
-| `app/demo.py` | Simulated demo network |
+| `app/demo.py` | Simulated network used by the automated tests |
 | `app/csvio.py` | CSV import/export |
 | `app/main.py` | Web pages and API |
 

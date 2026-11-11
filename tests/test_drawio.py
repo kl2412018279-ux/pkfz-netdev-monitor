@@ -115,7 +115,7 @@ def test_compare():
     assert [d["field"] for d in matched["CAM-A01"]["diffs"]] == ["ip"]
     assert {x["name"] for x in r["new"]} == {"CORE-SW-02", "CAM-NEW-09", "DVR-01", "Analog-cam-loading-bay"}
     new = {x["name"]: x for x in r["new"]}
-    assert new["CAM-NEW-09"]["values"]["uplink_switch"] == "ACCESS-1"
+    assert new["CAM-NEW-09"]["drawn"]["uplink_switch"] == "ACCESS-1"
     assert new["Analog-cam-loading-bay"]["importable"]
     assert [d["name"] for d in r["missing"]] == ["OLD-CAM"]
 
@@ -146,3 +146,97 @@ def test_export_round_trip():
     boxes = [(float(g.get("x")), float(g.get("y"))) for g in ET.fromstring(xml).iter("mxGeometry")
              if g.get("width") == str(drawio.W)]
     assert len(boxes) == len(set(boxes)) == len(devices)
+
+
+# A drawing in the style many real network diagrams use: icons without labels, names in separate
+# text boxes, lines drawn freehand on top of icons (not attached), a trunk line running through
+# several switches, junctions, a legend, cable colours and labelled site areas.
+def _icon(cid, x, y, kind="l2_switch"):
+    style = ("shape=mxgraph.cisco.wireless.wireless_bridge;" if kind == "bridge" else
+             "image;image=img/lib/clip_art/networking/Firewall_02_128x128.png;" if kind == "firewall" else
+             "image;image=img/lib/clip_art/networking/Switch_128x128.png;" if kind == "core" else
+             f"shape=mxgraph.cisco19.rect;prIcon={kind};")
+    return (f'<mxCell id="{cid}" value="" style="{style}" vertex="1" parent="1">'
+            f'<mxGeometry x="{x}" y="{y}" width="100" height="100" as="geometry"/></mxCell>')
+
+
+def _text(cid, x, y, html_value, w=200):
+    return (f'<mxCell id="{cid}" value="{html_value}" style="text;html=1;" vertex="1" parent="1">'
+            f'<mxGeometry x="{x}" y="{y}" width="{w}" height="40" as="geometry"/></mxCell>')
+
+
+def _line(cid, x1, y1, x2, y2, color="#b85450"):
+    return (f'<mxCell id="{cid}" edge="1" parent="1" style="endArrow=none;strokeColor={color};">'
+            f'<mxGeometry relative="1" as="geometry"><mxPoint x="{x1}" y="{y1}" as="sourcePoint"/>'
+            f'<mxPoint x="{x2}" y="{y2}" as="targetPoint"/></mxGeometry></mxCell>')
+
+
+BR = "&lt;br&gt;"
+FREEHAND = "<mxfile><diagram name='P'><mxGraphModel><root><mxCell id='0'/><mxCell id='1' parent='0'/>" + "".join([
+    _icon("fw", 0, 0, "firewall"), _text("fwt", 0, 105, f"SITE Firewall{BR}10.0.255.1"),
+    _icon("core", 0, 300, "core"),  # unnamed core switch
+    _icon("dsw", -400, 600), _text("dswt", -400, 705, f"SITE-DSW-GATE-01{BR}10.0.100.11"),
+    _icon("sw1", -600, 900), _text("sw1t", -600, 1005, f"SITE-SW-LANE-01{BR}10.0.100.12"),
+    _icon("sw2", -200, 900), _text("sw2t", -200, 1005, f"SITE-SW-LANE-02{BR}10.0.100.13"),
+    _icon("r1", 400, 600), _text("r1t", 400, 705, f"SITE-SW-YARD-01{BR}10.0.100.23"),
+    _icon("r2", 700, 600), _text("r2t", 700, 705, f"SITE-SW-YARD-02{BR}10.0.100.24"),
+    _icon("r3", 1000, 600), _text("r3t", 1000, 705, f"SITE-SW-YARD-03{BR}10.0.100.25"),
+    _icon("b1", 400, 300, "bridge"), _text("b1t", 400, 405, f"SITE-WLB-{BR}Garbage{BR}10.0.10.85"),
+    _icon("b2", 800, 300, "bridge"), _text("b2t", 800, 405, f"SITE-WLB-{BR}Garbage{BR}10.0.10.86"),
+    _icon("d1", 1100, 300), _text("d1t", 1100, 405, f"SITE-dSW-{BR}Garbage"),
+    # Site areas: a big rectangle with an area label inside.
+    '<mxCell id="zone" value="" style="whiteSpace=wrap;dashed=1;" vertex="1" parent="1">'
+    '<mxGeometry x="-700" y="550" width="700" height="600" as="geometry"/></mxCell>',
+    _text("zonet", -680, 560, "MAIN GATE"),
+    # Legend: an icon with a description (not a device), and a cable colour sample.
+    _icon("leg", 2000, 0, "core"), _text("legt", 2000, 105, f"Core Switch{BR}(S5731-H24T4XC)"),
+    '<mxCell id="legline" value="" style="line;strokeColor=#b85450;" vertex="1" parent="1">'
+    '<mxGeometry x="2000" y="400" width="200" height="10" as="geometry"/></mxCell>',
+    _text("leglinet", 2000, 430, "New Single Mode Fibre Optic"),
+    # Freehand lines: firewall-core, core-dsw, junction from dsw down to both lanes.
+    _line("l1", 50, 100, 50, 300), _line("l2", 50, 400, -350, 600),
+    _line("l3", -350, 700, -350, 800), _line("l4", -550, 800, -150, 800),
+    _line("l5", -550, 800, -550, 900), _line("l6", -150, 800, -150, 900),
+    # Trunk through the yard switches, fed from the core.
+    _line("l7", 100, 350, 300, 650), _line("l8", 300, 650, 1150, 650, "#000000"),
+    # Wireless link: switch r1 - bridge b1 ~ bridge b2 - dump switch d1.
+    _line("l9", 450, 600, 450, 400), _line("l10", 500, 350, 800, 350, "#000000"),
+    _line("l11", 900, 350, 1100, 350, "#000000"),
+]) + "</root></mxGraphModel></diagram></mxfile>"
+
+
+def test_parse_freehand_real_world_style():
+    p = drawio.parse(FREEHAND.encode())
+    n = nodes_by_name(p)
+    assert set(n) == {"SITE-Firewall", "SITE-DSW-GATE-01", "SITE-SW-LANE-01", "SITE-SW-LANE-02", "SITE-SW-YARD-01",
+                      "SITE-SW-YARD-02", "SITE-SW-YARD-03", "SITE-WLB-Garbage-85", "SITE-WLB-Garbage-86",
+                      "SITE-dSW-Garbage"}  # legend "Core Switch" is not a device
+    assert n["SITE-Firewall"]["type"] == "router" and n["SITE-DSW-GATE-01"]["type"] == "distribution_switch"
+    assert n["SITE-dSW-Garbage"]["type"] == "switch" and n["SITE-WLB-Garbage-85"]["type"] == "wireless_bridge"
+    # The unnamed core is reported, and devices behind it hang off the next named device.
+    assert p["unnamed"][0]["type"] == "switch" and "SITE-Firewall" in p["unnamed"][0]["neighbours"]
+    assert n["SITE-DSW-GATE-01"]["uplink"] == "SITE-Firewall"
+    assert n["SITE-SW-LANE-01"]["uplink"] == n["SITE-SW-LANE-02"]["uplink"] == "SITE-DSW-GATE-01"  # junction
+    assert {n[f"SITE-SW-YARD-0{i}"]["uplink"] for i in (1, 2, 3)} == {"SITE-Firewall"}  # trunk through icons
+    assert n["SITE-WLB-Garbage-85"]["uplink"] == "SITE-SW-YARD-01"
+    assert n["SITE-WLB-Garbage-86"]["uplink"] == "SITE-WLB-Garbage-85"
+    assert n["SITE-dSW-Garbage"]["uplink"] == "SITE-WLB-Garbage-86"
+    assert n["SITE-SW-LANE-01"]["location"] == "MAIN GATE"
+    assert n["SITE-DSW-GATE-01"]["cable"] == "New Single Mode Fibre Optic"
+
+
+def test_compare_ignores_guesses_and_generic_types():
+    p = drawio.parse(FREEHAND.encode())
+    devices = [{"id": 1, "name": "SITE-SW-YARD-01", "ip": "10.0.100.23", "device_type": "access_switch",
+                "uplink_switch": "CORE-STACK", "uplink_port": "", "vlan": "", "location": "Yard building",
+                "status": "up"},
+               {"id": 2, "name": "SITE-SW-LANE-01", "ip": "10.0.100.12", "device_type": "access_switch",
+                "uplink_switch": "SITE-DSW-GATE-01", "uplink_port": "", "vlan": "", "location": "Gate lane 1",
+                "status": "up"}]
+    r = drawio.compare(p, devices)
+    # "switch" in the drawing vs "access switch" in the records, a location guessed from the area box, and a
+    # link that runs through an unnamed icon are not reported as differences.
+    assert all(m["diffs"] == [] for m in r["matched"]), [m["diffs"] for m in r["matched"]]
+    devices[1]["uplink_switch"] = "SOMEWHERE-ELSE"
+    r = drawio.compare(p, devices)
+    assert [d["field"] for m in r["matched"] for d in m["diffs"]] == ["uplink_switch"]  # a real disagreement

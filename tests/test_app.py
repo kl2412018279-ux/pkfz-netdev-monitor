@@ -45,7 +45,7 @@ def test_setup_lock_unlock(client):
 
 def demo_round(client):
     setup_vault(client)
-    client.post("/settings/demo/load")
+    demo.load_demo()  # the simulated network is test-only: no screen loads it
     switchdata.collect_all(repo.list_devices())
     monitor.run_round()
     return {d["name"]: d for d in repo.list_devices()}
@@ -88,7 +88,7 @@ def test_demo_round_and_diagnosis(client):
                  "/devices/new", "/import/template.csv", "/export/devices.csv"):
         assert client.get(path).status_code == 200, path
 
-    client.post("/settings/demo/remove")
+    demo.remove_demo()
     assert not demo.has_demo()
     assert repo.list_devices() == []
 
@@ -143,7 +143,9 @@ def test_credentials_and_reveal(client):
     client.post("/credentials/save", data={"name": "Huawei switches", "username": "root", "password": "",
                                            "cred_id": str(cred["id"])})
     assert client.post(f"/api/credentials/{cred['id']}/reveal").json()["password"] == "Pw@123"
-    assert "password viewed" in client.get("/settings").text
+    settings = client.get("/settings").text
+    assert "password viewed" in settings and "Change master password" in settings and "Data folder" in settings
+    assert "Load demo devices" not in settings and "Load demo devices" not in client.get("/").text
 
 
 def test_add_device_validation_and_check(client, monkeypatch):
@@ -168,22 +170,27 @@ def test_drawio_export_import_flow(client):
     # Add a camera to the drawing and change a VLAN, then upload it.
     xml = exported.text.replace('name="CAM-B01" ip="10.10.21.101" type="ip_camera" vlan="21"',
                                 'name="CAM-B01" ip="10.10.21.101" type="ip_camera" vlan="99"')
+    core2 = repo.get_device_by_name("CORE-SW-02")["id"]
     xml = xml.replace("</root>", '<object id="newcam" label="CAM-GATE-B-01 10.10.30.5" ip="10.10.30.5">'
                       '<mxCell vertex="1" parent="1" style="rounded=1;"><mxGeometry x="0" y="900" width="10" '
-                      'height="10" as="geometry"/></mxCell></object></root>')
+                      'height="10" as="geometry"/></mxCell></object>'
+                      f'<mxCell id="newlink" edge="1" parent="1" source="dev{core2}" target="newcam">'
+                      '<mxGeometry relative="1" as="geometry"/></mxCell></root>')
     r = client.post("/drawio/import", files={"file": ("pkfz.drawio", xml.encode(), "application/xml")})
     assert "Only in the drawing" in r.text and "CAM-GATE-B-01" in r.text and "drawing says <code>99</code>" in r.text
+    assert re.search(r"CAM-GATE-B-01</strong></td>.*?<td>CORE-SW-02</td>", r.text, re.S)  # "Plugged into" shown
     token = re.search(r'name="token" value="([0-9a-f]+)"', r.text).group(1)
     key = re.search(r'name="add" value="([^"]+)"', r.text).group(1)
     r = client.post("/drawio/apply", data={"token": token, "add": key,
                                            "update": str(devices["CAM-B01"]["id"])})
     assert repo.get_device_by_name("CAM-GATE-B-01")["ip"] == "10.10.30.5"
+    assert repo.get_device_by_name("CAM-GATE-B-01")["uplink_switch"] == "CORE-SW-02"
     assert repo.get_device_by_name("CAM-B01")["vlan"] == "99"
 
 
 def test_analog_camera_form(client):
     setup_vault(client)
-    client.post("/settings/demo/load")
+    demo.load_demo()  # the simulated network is test-only: no screen loads it
     r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": ""})
     assert "choose the DVR" in r.text
     r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": "",

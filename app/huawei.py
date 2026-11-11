@@ -126,7 +126,8 @@ class HuaweiSession:
 # Parsers
 # ---------------------------------------------------------------------------
 def _is_port_name(name: str) -> bool:
-    return bool(re.match(r"^[A-Za-z][A-Za-z\-]*\d+(?:/\d+)*(?:\.\d+)?$", name))
+    # GigabitEthernet0/0/1, XGigabitEthernet0/1/1, MultiGE0/0/1, 25GE1/0/1, 40GE0/0/1, Eth-Trunk1
+    return bool(re.match(r"^(?:\d{2,3}GE|[A-Za-z][A-Za-z\-]*)\d+(?:/\d+)*(?:\.\d+)?$", name))
 
 
 def parse_version(text: str) -> dict:
@@ -171,7 +172,7 @@ def parse_port_vlan(text: str) -> dict:
 
     out = {}
     for line in text.splitlines():
-        m = re.match(r"^(\S+)\s+(access|trunk|hybrid|qinq|dot1q-tunnel|desirable|auto)\s+(\d+)\s*(.*)$",
+        m = re.match(r"^(\S+)\s+(access|trunk|hybrid|qinq|dot1q-tunnel|desirable|auto|default|negotiation-desirable|negotiation-auto)\s+(\d+)\s*(.*)$",
                      line.strip(), re.I)
         if m and _is_port_name(m.group(1)):
             out[normalize_port(m.group(1))] = {"link_type": m.group(2).lower(), "pvid": m.group(3),

@@ -28,7 +28,8 @@ folder into `C:\pkfz-netdev-monitor`.
 **3. Start it**: double-click `C:\pkfz-netdev-monitor\run.bat`. Create your master password if
 asked, and **write it down somewhere safe**: without it, the saved passwords cannot be recovered.
 
-**4. Remove the demo devices**: **Settings → Remove demo devices**.
+**4. No demo devices**: the app only shows your real network. Simulated devices from older versions are removed
+automatically when it starts.
 
 **5. Collect this information** (from your senior, IT, the outsourcer, or the existing drawing):
 
@@ -44,6 +45,14 @@ asked, and **write it down somewhere safe**: without it, the saved passwords can
 
 **6. Save the logins**: **Logins** → add one profile per shared username/password, for example
 "Huawei switches", "Hikvision cameras", "Recorders". Devices that share a password share a profile.
+
+---
+
+**7a. Import the device list and the VLAN sheet** (if you have them, this replaces most of Parts C and D):
+- **Import → Upload** the device list CSV → you should see the number of devices added and no errors.
+- **Import → Documented port settings**: open the VLAN sheet in Excel, select everything, copy, paste it in the
+  box, and press **Import port settings**. It shows how many ports were stored per switch, and which switches
+  in the sheet are not in the device list.
 
 ---
 
@@ -76,7 +85,7 @@ stops monitoring, and when it wakes up everything looks down for a minute.
 - Type: **Core switch**
 - Name: e.g. `CORE-SW-01`
 - IP address: its management IP
-- Vendor: `Huawei`, Model: `S5300`
+- Vendor: `Huawei`, Model: e.g. `S5731-H24T4XC`
 - Username / password profile: your switch profile
 - Leave **Ping** and **SSH login** ticked → **Save**
 
@@ -90,7 +99,9 @@ stops monitoring, and when it wakes up everything looks down for a minute.
 | "rejected the saved username/password" | Wrong login | Fix it in **Logins**. Don't press retry many times: the switch may lock the account. |
 
 **13. Read the switch**: on the switch's page press **Read switch now**. You should see the
-**Switch ports** table: link, VLAN, PoE, errors and what is connected on each port.
+**Switch ports** table: link, VLAN, PoE, errors and what is connected on each port. If the VLAN sheet was
+imported, the **Documented** column shows ✓ for every port that matches the sheet and a red ✗ for any port
+that differs, and the top of the page explains the difference.
 - If ports, VLANs or PoE look wrong or empty, open **"Raw switch output"** at the bottom of the page,
   copy it, and send it for the parsers to be adjusted. The raw output never contains passwords.
 

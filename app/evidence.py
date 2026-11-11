@@ -57,6 +57,9 @@ def gather(device: dict, facts, reachable: bool, services_failing: bool) -> Evid
         ev.edge_port = (sw_name, ev.port) not in facts.uplink_ports and device["device_type"] not in SWITCH_TYPES
     p = ev.port_info
     expected_vlan = (device.get("vlan") or "").strip()
+    documented = (getattr(facts, "baseline_by_name", {}).get(sw_name) or {}).get(ev.port) if ev.port else None
+    if not expected_vlan and documented and documented.get("link_type") == "access":
+        expected_vlan = (documented.get("vlan") or "").strip()  # from the imported VLAN sheet
 
     mac = normalize_mac(device.get("mac"))
     arp_macs = facts.arp_ip.get(ip, set())

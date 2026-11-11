@@ -28,7 +28,10 @@ class NetworkContext:
     types: dict[str, str] = field(default_factory=dict)       # device name -> device type
 
     def parent_kind(self, name: str) -> str:
-        return "recorder" if self.types.get(name) in RECORDER_TYPES else "switch"
+        t = self.types.get(name)
+        if t in RECORDER_TYPES:
+            return "recorder"
+        return {"wireless_bridge": "wireless bridge", "router": "firewall/router"}.get(t, "switch")
 
     def upstream_down(self, name: str) -> str | None:
         """Return the nearest unreachable switch above this device, if any."""
@@ -280,6 +283,9 @@ def diagnose(device: dict, results: list[dict], ctx: NetworkContext | None = Non
                                ["Try again later. If it persists, log in with the console cable."]))
 
     findings.extend(ev.findings)
+    if dtype in SWITCH_TYPES:
+        from .baseline import findings_for_switch
+        findings.extend(findings_for_switch(device, ctx.facts))
     if dtype in RECORDER_TYPES:
         findings.extend(recorder_findings(device, ctx.facts))
     elif dtype == "ip_camera":

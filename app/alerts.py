@@ -19,7 +19,7 @@ from .db import now
 from .vault import vault
 
 log = logging.getLogger(__name__)
-UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder) (.+) is down$")
+UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder|wireless bridge|firewall/router) (.+) is down$")
 
 DEFAULTS = {
     "alert_enabled": "0",
