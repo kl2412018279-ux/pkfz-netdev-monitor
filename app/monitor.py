@@ -5,7 +5,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import alerts, checks, config, db, demo, repo, switchdata
+from . import alerts, authguard, checks, config, db, demo, repo, switchdata
 from .diagnosis import NetworkContext, diagnose, is_reachable, overall_status
 from .vault import vault
 
@@ -33,17 +33,28 @@ def run_device_checks(device: dict, facts=None) -> list[dict]:
     if device["check_ping"]:
         out.append(checks.ping(host))
     if device["check_ssh"]:
-        username = password = ""
-        if device.get("credential_id"):
-            cred = repo.get_credential(device["credential_id"])
-            if cred and vault.unlocked:
-                username, password = cred["username"], vault.decrypt(cred["secret"])
-        out.append(checks.ssh_check(host, device["ssh_port"], username, password))
+        out.append(_ssh_check(device, host))
     if device["check_http"]:
         out.append(checks.http_check(host, device["http_port"], device["http_scheme"]))
     if device["check_rtsp"]:
         out.append(checks.rtsp_check(host, device["rtsp_port"]))
     return out
+
+
+def _ssh_check(device: dict, host: str) -> dict:
+    cred = repo.get_credential(device["credential_id"]) if device.get("credential_id") else None
+    if not cred or not vault.unlocked:
+        return checks.ssh_check(host, device["ssh_port"])  # port/banner only, no login
+    left = authguard.paused(device, cred)
+    if left:
+        return checks.result("ssh", "SSH login", checks.FAIL, authguard.message(left), "login paused",
+                             login_tested=False, auth_failed=True)
+    r = checks.ssh_check(host, device["ssh_port"], cred["username"], vault.decrypt(cred["secret"]))
+    if r["data"].get("auth_failed"):
+        authguard.record_failure(device, cred)
+    elif r["data"].get("login_ok"):
+        authguard.clear(device)
+    return r
 
 
 def _safe_checks(device: dict, facts=None) -> list[dict]:

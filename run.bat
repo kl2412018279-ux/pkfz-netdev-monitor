@@ -25,5 +25,18 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
+REM After an update: reinstall packages if requirements.txt changed.
+fc /b requirements.txt ".venv\requirements.installed" >nul 2>nul
+if errorlevel 1 (
+    echo Installing updated packages...
+    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+    if errorlevel 1 (
+        echo Installing the required packages failed. Check your internet connection and try again.
+        pause
+        exit /b 1
+    )
+    copy /y requirements.txt ".venv\requirements.installed" >nul
+)
+
 ".venv\Scripts\python.exe" run.py
 pause

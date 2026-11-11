@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import config, db, discovery, huawei, recorders, repo
+from . import authguard, config, db, discovery, huawei, recorders, repo
 from .db import now
 from .netutil import normalize_mac, normalize_port
 from .vault import vault
@@ -90,7 +90,8 @@ def all_snapshots() -> dict[int, dict]:
 # ---------------------------------------------------------------------------
 # Collection
 # ---------------------------------------------------------------------------
-def collect_switch(device: dict, all_devices: list[dict] | None = None) -> dict:
+def collect_switch(device: dict, all_devices: list[dict] | None = None, force: bool = False) -> dict:
+    """Read a switch. force=True (the "Read switch now" button) tries even during a login pause."""
     if device.get("demo_scenario"):
         from . import demo
         ok, error, data = demo.simulate_switch(device, all_devices or repo.list_devices())
@@ -102,11 +103,15 @@ def collect_switch(device: dict, all_devices: list[dict] | None = None) -> dict:
         store_snapshot(device["id"], False, "No login linked to this switch.", None, None)
     elif not vault.unlocked:
         store_snapshot(device["id"], False, "The vault is locked.", None, None)
+    elif not force and authguard.paused(device, cred):
+        store_snapshot(device["id"], False, authguard.message(authguard.paused(device, cred)), None, None)
     else:
         try:
             data, raw = huawei.collect(device["ip"], device["ssh_port"], cred["username"], vault.decrypt(cred["secret"]))
             store_snapshot(device["id"], True, "", data, raw)
+            authguard.clear(device)
         except huawei.HuaweiAuthError as exc:
+            authguard.record_failure(device, cred)
             store_snapshot(device["id"], False, str(exc), None, None)
         except Exception as exc:  # noqa: BLE001
             log.warning("switch read failed for %s: %s", device["name"], exc)
@@ -114,7 +119,8 @@ def collect_switch(device: dict, all_devices: list[dict] | None = None) -> dict:
     return get_snapshot(device["id"])
 
 
-def collect_recorder(device: dict, all_devices: list[dict] | None = None) -> dict:
+def collect_recorder(device: dict, all_devices: list[dict] | None = None, force: bool = False) -> dict:
+    """Read a recorder. force=True (the "Read recorder now" button) tries even during a login pause."""
     if device.get("demo_scenario"):
         from . import demo
         ok, error, data = demo.simulate_recorder(device, all_devices or repo.list_devices())
@@ -125,10 +131,16 @@ def collect_recorder(device: dict, all_devices: list[dict] | None = None) -> dic
         store_snapshot(device["id"], False, "No login linked to this recorder.", None, None)
     elif not vault.unlocked:
         store_snapshot(device["id"], False, "The vault is locked.", None, None)
+    elif not force and authguard.paused(device, cred):
+        store_snapshot(device["id"], False, authguard.message(authguard.paused(device, cred)), None, None)
     else:
         try:
             data, raw = recorders.collect(device, cred["username"], vault.decrypt(cred["secret"]))
             store_snapshot(device["id"], True, "", data, raw)
+            authguard.clear(device)
+        except recorders.RecorderAuthError as exc:
+            authguard.record_failure(device, cred)
+            store_snapshot(device["id"], False, str(exc), None, None)
         except Exception as exc:  # noqa: BLE001
             log.warning("recorder read failed for %s: %s", device["name"], exc)
             store_snapshot(device["id"], False, str(exc), None, None)

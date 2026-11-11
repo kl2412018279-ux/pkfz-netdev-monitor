@@ -55,6 +55,11 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
 - **Import/export** the device list as a CSV spreadsheet (Excel).
 - **Demo mode**: a simulated network with typical faults, to try everything at home.
 
+## Using it on the real network
+
+Follow **[REAL-NETWORK-GUIDE.md](REAL-NETWORK-GUIDE.md)**: a step-by-step checklist from installing to
+adding switches, cameras, recorders, the draw.io drawing and email alerts.
+
 ## Install and run on Windows
 
 1. Install **Python 3.11 or newer** from <https://www.python.org/downloads/>.
@@ -67,6 +72,20 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
 5. Click **Load demo devices** to explore, or go straight to adding real devices.
 
 Keep the black `run.bat` window open while monitoring; close it to stop.
+
+### Updating
+
+The app does not update itself. The easy way is to download it with Git once, then double-click
+**`update.bat`** whenever there is a new version.
+
+One-time setup:
+1. Install Git for Windows from <https://git-scm.com/download/win> (default options).
+2. In Command Prompt: `cd C:\` then `git clone https://github.com/kl2412018279-ux/pkfz-netdev-monitor.git`
+3. If you used a ZIP version before, copy its `data` folder into the new `C:\pkfz-netdev-monitor` folder
+   (this keeps your devices, logins and master password).
+
+Each update: close the `run.bat` window → double-click `update.bat` → start `run.bat` again.
+Your `data` folder is never touched by updates, and is never uploaded to GitHub.
 
 ### Adding the real network
 
