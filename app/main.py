@@ -190,7 +190,7 @@ def build_tree(devices: list[dict]) -> list[dict]:
     return roots
 
 
-UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder) (.+) is down$")
+UPSTREAM_RE = re.compile(r"^Cannot be reached because (?:switch|recorder|wireless bridge|firewall/router) (.+) is down$")
 
 
 def names_down(devices: list[dict]) -> set[str]:
@@ -654,10 +654,12 @@ async def drawio_apply(request: Request):
             errors.append(f"{n['name']}: a device with that name already exists.")
             continue
         data = repo.device_defaults(n["type"])
-        v = item["values"]
+        v = item["drawn"]
         data.update(name=n["name"], ip=n["ip"], vlan=v["vlan"], location=v["location"],
                     uplink_switch=v["uplink_switch"], uplink_port=v["uplink_port"], mac=n["mac"],
-                    vendor=n["vendor"], model=n["model"], notes=f"Imported from {result['filename']}")
+                    vendor=n["vendor"], model=n["model"],
+                    notes=f"Imported from {result['filename']}"
+                          + (f"\nUplink cable (from the drawing): {n['cable']}" if n.get("cable") else ""))
         repo.save_device(data)
         added += 1
     for m in result["matched"]:
@@ -681,7 +683,7 @@ async def drawio_apply(request: Request):
 
 
 @app.get("/drawio/export.drawio")
-def drawio_export(status: int = 1, demo_devices: int = 1):
+def drawio_export(status: int = 1, demo_devices: int = 0):
     devices = [d for d in repo.list_devices() if demo_devices or not d.get("demo_scenario")]
     xml = drawio.export(devices, with_status=bool(status))
     db.audit("drawio_export", f"{len(devices)} devices")

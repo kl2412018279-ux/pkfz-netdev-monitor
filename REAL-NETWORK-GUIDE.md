@@ -28,7 +28,8 @@ folder into `C:\pkfz-netdev-monitor`.
 **3. Start it**: double-click `C:\pkfz-netdev-monitor\run.bat`. Create your master password if
 asked, and **write it down somewhere safe**: without it, the saved passwords cannot be recovered.
 
-**4. Remove the demo devices**: **Settings → Remove demo devices**.
+**4. Old demo devices**: if you used an earlier version, remove its demo devices in **Settings → Remove demo
+devices** (the button only appears when there are some).
 
 **5. Collect this information** (from your senior, IT, the outsourcer, or the existing drawing):
 
@@ -76,7 +77,7 @@ stops monitoring, and when it wakes up everything looks down for a minute.
 - Type: **Core switch**
 - Name: e.g. `CORE-SW-01`
 - IP address: its management IP
-- Vendor: `Huawei`, Model: `S5300`
+- Vendor: `Huawei`, Model: e.g. `S5731-H24T4XC`
 - Username / password profile: your switch profile
 - Leave **Ping** and **SSH login** ticked → **Save**
 

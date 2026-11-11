@@ -88,7 +88,7 @@
 <script>
   // Suggest sensible checks when the type changes on a new device.
   const defaults = {
-    core_switch: [1,1,0,0], access_switch: [1,1,0,0], switch: [1,1,0,0], ip_camera: [1,0,1,1], nvr: [1,0,1,1],
+    core_switch: [1,1,0,0], distribution_switch: [1,1,0,0], wireless_bridge: [1,0,1,0], access_switch: [1,1,0,0], switch: [1,1,0,0], ip_camera: [1,0,1,1], nvr: [1,0,1,1],
     dvr: [1,0,1,1], analog_camera: [0,0,0,0], router: [1,1,1,0], server: [1,0,0,0], other: [1,0,0,0]};
   {% if not device_id %}
   document.getElementById('device_type').addEventListener('change', e => {

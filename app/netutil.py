@@ -12,7 +12,7 @@ def normalize_mac(text: str | None) -> str:
 
 
 _PORT_PREFIXES = [
-    (re.compile(r"^(?:xgigabitethernet|xge)(?=\d)", re.I), "XGE"),
+    (re.compile(r"^(?:xgigabitethernet|xge|xgi)(?=\d)", re.I), "XGE"),
     (re.compile(r"^(?:gigabitethernet|ge|gi|g)(?=\d)", re.I), "GE"),
     (re.compile(r"^(?:ethernet|eth)(?=\d)", re.I), "Eth"),
     (re.compile(r"^(?:eth-trunk)(?=\d)", re.I), "Eth-Trunk"),

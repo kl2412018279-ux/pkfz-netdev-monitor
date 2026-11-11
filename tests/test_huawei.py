@@ -73,7 +73,8 @@ def test_apply_steps_and_rollback():
                                  [(["system-view", "interface GigabitEthernet0/0/1", "shutdown"], 0),
                                   (["undo shutdown", "return"], 0)])
     assert "[ACC-SW-01-GigabitEthernet0/0/1] undo shutdown" in out
-    assert sw.commands[-5:] == ["system-view", "interface GigabitEthernet0/0/1", "shutdown", "undo shutdown", "return"]
+    typed = [c for c in sw.commands if c != "quit"]  # the closing "quit" may or may not have arrived yet
+    assert typed[-5:] == ["system-view", "interface GigabitEthernet0/0/1", "shutdown", "undo shutdown", "return"]
 
     with FakeSwitch(reject={"undo poe enable"}) as sw:
         with pytest.raises(huawei.HuaweiError) as exc:
@@ -82,4 +83,24 @@ def test_apply_steps_and_rollback():
                                 (["poe enable", "return"], 0)],
                                rollback=["system-view", "interface GigabitEthernet0/0/1", "poe enable", "return"])
     assert "rejected the command 'undo poe enable'" in str(exc.value)
-    assert sw.commands[-4:] == ["system-view", "interface GigabitEthernet0/0/1", "poe enable", "return"]
+    typed = [c for c in sw.commands if c != "quit"]
+    assert typed[-4:] == ["system-view", "interface GigabitEthernet0/0/1", "poe enable", "return"]
+
+
+def test_newer_vrp_port_names_and_link_types():
+    # S5731 / S5735 style (VRP V200R019+): 1/0/x numbering, 10GE uplinks, dynamic link types
+    brief = """Interface                     PHY      Protocol  InUti OutUti   inErrors  outErrors
+GigabitEthernet1/0/1          up       up        0.01%  0.02%          0          0
+XGigabitEthernet0/0/3         up       up        2.10%  1.90%          0          0
+25GE1/0/1                     down     down         0%     0%          0          0"""
+    ports = huawei.parse_interface_brief(brief)
+    assert set(ports) == {"GE1/0/1", "XGE0/0/3", "25GE1/0/1"}
+    vlan = """Port                    Link Type    PVID  Trunk VLAN List
+-------------------------------------------------------------------------------
+GigabitEthernet0/0/1    desirable    101   1-4094
+GigabitEthernet1/0/2    auto         1     1-4094
+XGigabitEthernet0/0/1   default      1     1"""
+    v = huawei.parse_port_vlan(vlan)
+    assert v["GE0/0/1"]["link_type"] == "desirable" and v["GE1/0/2"]["link_type"] == "auto"
+    assert v["XGE0/0/1"]["link_type"] == "default"
+    assert normalize_port("XGi0/0/1") == "XGE0/0/1" and normalize_port("Gi 0/0/1") == "GE0/0/1"

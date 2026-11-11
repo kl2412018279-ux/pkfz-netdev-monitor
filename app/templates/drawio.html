@@ -26,9 +26,6 @@
       <input type="hidden" name="status" value="0">
       <label class="check"><input type="checkbox" name="status" value="1" checked>
         <span>Colour the boxes by current status (green / amber / red)</span></label>
-      <input type="hidden" name="demo_devices" value="0">
-      <label class="check"><input type="checkbox" name="demo_devices" value="1" checked>
-        <span>Include demo devices</span></label>
       <div><button class="btn">Download .drawio file</button></div>
     </form>
     <p class="hint">Tip: each box keeps the device's details (IP, type, VLAN, location) as draw.io properties
@@ -46,7 +43,19 @@
     <div class="sum sum-unknown"><span class="num">{{ result.new|length }}</span><span>Only in the drawing</span></div>
     <div class="sum sum-down"><span class="num">{{ result.missing|length }}</span><span>Not in the drawing</span></div>
   </div>
-  {% if result.parsed.skipped %}<p class="muted small">{{ result.parsed.skipped }} shape(s) were ignored (text labels or shapes without a name or IP).</p>{% endif %}
+  {% if result.parsed.skipped %}<p class="muted small">{{ result.parsed.skipped }} shape(s) were ignored (legend entries, area labels, or shapes without a name or IP).</p>{% endif %}
+  {% if result.parsed.unnamed %}
+  <div class="callout small"><strong>Icons without a name or IP in the drawing</strong> are not imported. If one of
+    them is a device you want to monitor (for example the core switch), add it in Devices, then set the devices
+    around it to "Plugged into" it.
+    <ul>{% for u in result.parsed.unnamed %}<li>A {{ device_types.get(u.type, u.type)|lower }} connected to
+      {{ u.neighbours[:6]|join(', ') }}{% if u.neighbours|length > 6 %} and {{ u.neighbours|length - 6 }} more{% endif %}</li>{% endfor %}</ul>
+    Until then, the devices around it are recorded as plugged into the next device the drawing names.</div>
+  {% endif %}
+  {% if result.parsed.unconnected %}
+  <p class="small"><strong>No line to another device in the drawing:</strong> {{ result.parsed.unconnected|join(', ') }}.
+    You can set "Plugged into" on its Edit page after importing.</p>
+  {% endif %}
 </div>
 
 <form method="post" action="/drawio/apply">
@@ -93,8 +102,8 @@
       <td><strong>{{ x.node.name }}</strong></td>
       <td class="mono">{{ x.node.ip or '' }}{% if not x.importable %}<span class="muted small">no IP in the drawing: add it by hand</span>{% endif %}</td>
       <td>{{ device_types.get(x.node.type, x.node.type) }}</td>
-      <td>{{ x.values.uplink_switch }}{% if x.values.uplink_port %} / {{ x.values.uplink_port }}{% endif %}</td>
-      <td>{{ x.values.location }}</td>
+      <td>{{ x.drawn.uplink_switch }}{% if x.drawn.uplink_port %} / {{ x.drawn.uplink_port }}{% endif %}</td>
+      <td>{{ x.drawn.location }}{% if x.node.cable %}<div class="muted small">{{ x.node.cable }}</div>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
