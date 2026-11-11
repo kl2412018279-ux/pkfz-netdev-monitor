@@ -105,8 +105,9 @@ class FakeSwitch:
 
     HOST_KEY = None
 
-    def __init__(self, password="Huawei@123", sysname="ACC-SW-01", page_long_output=True, reject=()):
+    def __init__(self, password="Huawei@123", sysname="ACC-SW-01", page_long_output=True, reject=(), outputs=None):
         self.password, self.sysname = password, sysname
+        self.outputs = dict(OUTPUTS if outputs is None else outputs)
         self.page_long_output = page_long_output
         self.reject = set(reject)
         self.commands: list[str] = []
@@ -179,8 +180,8 @@ class FakeSwitch:
                         out = "Info: The configuration takes effect on the current user terminal interface only."
                     elif cmd in self.reject:
                         out = "              ^\r\nError: Unrecognized command found at '^' position."
-                    elif cmd in OUTPUTS:
-                        out = OUTPUTS[cmd].replace("\n", "\r\n")
+                    elif cmd in self.outputs:
+                        out = self.outputs[cmd].replace("\n", "\r\n")
                     elif cmd == "system-view":
                         view = "system"
                         out = "Enter system view, return user view with Ctrl+Z."

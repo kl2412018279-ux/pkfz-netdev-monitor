@@ -45,7 +45,7 @@ def test_setup_lock_unlock(client):
 
 def demo_round(client):
     setup_vault(client)
-    client.post("/settings/demo/load")
+    demo.load_demo()  # the simulated network is test-only: no screen loads it
     switchdata.collect_all(repo.list_devices())
     monitor.run_round()
     return {d["name"]: d for d in repo.list_devices()}
@@ -88,7 +88,7 @@ def test_demo_round_and_diagnosis(client):
                  "/devices/new", "/import/template.csv", "/export/devices.csv"):
         assert client.get(path).status_code == 200, path
 
-    client.post("/settings/demo/remove")
+    demo.remove_demo()
     assert not demo.has_demo()
     assert repo.list_devices() == []
 
@@ -190,7 +190,7 @@ def test_drawio_export_import_flow(client):
 
 def test_analog_camera_form(client):
     setup_vault(client)
-    client.post("/settings/demo/load")
+    demo.load_demo()  # the simulated network is test-only: no screen loads it
     r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": ""})
     assert "choose the DVR" in r.text
     r = client.post("/devices/new", data={"name": "ANA-X", "device_type": "analog_camera", "ip": "",

@@ -25,6 +25,10 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
   - *"Cable errors on port GE0/0/5"*: a bad cable or connector.
   - *"Everything on switch ACC-SW-03 is unreachable"*: the switch is the problem, not 4 separate cameras.
   - *"On the network, but its software is not responding"*: frozen firmware. Power-cycle it.
+- **Documented port settings**: import the VLAN sheet (paste it straight from Excel). Every switch read is
+  compared with it, port by port (link type, VLAN, allowed trunk VLANs), and any change is reported, e.g.
+  *"GE1/0/8: VLAN 30 (documented 20)"*, with an approval-only fix to move it back. The sheet also gives the
+  expected VLAN of devices plugged into those ports.
 - **Fixes that need your approval**: power-cycle a camera over PoE, restart a port, turn a switched-off
   port back on, or move a port back to the right VLAN. The tool shows what will happen and the exact switch
   commands, and runs them **only after you tick the confirmation box and approve**. Ports that lead to other
@@ -99,7 +103,7 @@ Your `data` folder is never touched by updates, and is never uploaded to GitHub.
    page and press **Read switch now** to check that its ports appear.
 5. Fill in each device's **VLAN** and **MAC address** if you know them. The MAC is filled in automatically
    from the switch's ARP table when possible. These are what make wrong-VLAN and IP-conflict detection work.
-6. If demo devices from an older version are still listed, remove them in **Settings**.
+6. Import the VLAN sheet under **Import → Documented port settings** (paste it from Excel).
 
 ### Recorders (NVR/DVR)
 
@@ -158,6 +162,7 @@ Project layout:
 | `app/alerts.py` | Email alerts: thresholds, grouping, sending |
 | `app/recorders.py` | Hikvision ISAPI / Dahua CGI channel status readers |
 | `app/recorder_rules.py` | Diagnosis for analog cameras, recorders, and recorder-vs-camera problems |
+| `app/baseline.py` | Documented port settings (VLAN sheet): import, compare with live switches |
 | `app/drawio.py` | draw.io import (plain, compressed, PNG/SVG), comparison, export with layout |
 | `app/demo.py` | Simulated network used by the automated tests |
 | `app/csvio.py` | CSV import/export |

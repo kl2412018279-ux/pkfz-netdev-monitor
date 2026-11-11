@@ -175,6 +175,8 @@ class Facts:
     mac_names: dict[str, str] = field(default_factory=dict)        # MAC -> inventory device name
     recorders: dict[str, dict] = field(default_factory=dict)       # recorder name -> {"device","snapshot","fresh"}
     channel_by_ip: dict[str, list] = field(default_factory=dict)   # camera IP -> [(recorder name, channel)]
+    baselines: dict[int, dict] = field(default_factory=dict)       # switch id -> documented port settings
+    baseline_by_name: dict[str, dict] = field(default_factory=dict)  # switch name -> documented port settings
 
     def channel(self, recorder: str, number: str) -> dict | None:
         r = self.recorders.get(recorder)
@@ -206,6 +208,10 @@ def build_facts(devices: list[dict], snapshots: dict[int, dict] | None = None) -
     snapshots = all_snapshots() if snapshots is None else snapshots
     max_age = get_switch_interval() * 3 + 60
     facts = Facts()
+    from . import baseline
+    facts.baselines = baseline.all_baselines()
+    names = {d["id"]: d["name"] for d in devices}
+    facts.baseline_by_name = {names[i]: b for i, b in facts.baselines.items() if i in names}
     for d in devices:
         mac = normalize_mac(d.get("mac"))
         if mac:

@@ -28,6 +28,42 @@
     </ul>
   </div>
 </div>
+<div class="card stack" id="ports">
+  <h2>Documented port settings (VLAN sheet)</h2>
+  <p class="small">Import how each switch port <em>should</em> be set up: link type, VLAN and allowed trunk VLANs. Every
+    time a switch is read, its ports are compared with this, and any port that changed is reported. It is also used as
+    the expected VLAN of devices plugged into those ports. Add the switches to the device list first.</p>
+  <form method="post" action="/import/ports" enctype="multipart/form-data" class="stack">
+    <label>Paste the VLAN sheet from Excel (all switches at once)
+      <textarea name="text" rows="6" placeholder="No&#9;Device&#9;Name&#9;Located&#9;IP
+3)&#9;HUAWEI 24 Port POE Access Switch&#9;SW-FLOOR-01&#9;Server room&#9;192.168.1.2
+&#9;Port Number&#9;Link Type&#9;VLAN&#9;Trunk VLAN List
+1&#9;GE 1/0/1&#9;Access&#9;110"></textarea></label>
+    <label>or upload it as a text/CSV file <input type="file" name="file" accept=".txt,.csv,.tsv"></label>
+    <p class="hint">CSV format also accepted: <code>switch,port,link_type,vlan,trunk_vlans</code>. Switches are matched by
+      IP address, then by name. Importing again replaces the settings of the switches in the sheet.</p>
+    <div><button class="btn btn-primary">Import port settings</button></div>
+  </form>
+  {% if ports_report %}
+  <div class="callout small">
+    {% if ports_report.nothing %}Nothing to import: paste the sheet or choose a file.{% else %}
+    <strong>{{ ports_report.ports }}</strong> port settings stored for <strong>{{ ports_report.switches }}</strong> switch(es).
+    {% if ports_report.empty %}<br>No settings filled in for: {{ ports_report.empty|join(', ') }}.{% endif %}
+    {% if ports_report.unknown %}<br><span class="err">Not in the device list (skipped):</span> {{ ports_report.unknown|join(', ') }}.{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if documented %}
+  <details><summary class="small">{{ documented|length }} switch(es) have documented port settings</summary>
+    <table class="table compact small">{% for d in documented %}
+      <tr><td><a href="/devices/{{ d.id }}">{{ d.name }}</a></td><td>{{ d.ports }} ports</td><td class="muted">{{ d.updated_at.replace('T', ' ') }}</td></tr>
+    {% endfor %}</table>
+    <form method="post" action="/import/ports/clear" data-confirm="Remove all documented port settings?">
+      <button class="btn btn-small btn-danger">Remove all documented port settings</button></form>
+  </details>
+  {% endif %}
+</div>
+
 {% if report %}
 <div class="card">
   <h2>Import result</h2>

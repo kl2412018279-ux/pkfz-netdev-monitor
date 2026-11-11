@@ -20,15 +20,6 @@
       <button class="btn">Save</button>
     </form>
 
-    {% if has_demo %}
-    <div class="card stack">
-      <h2>Demo devices</h2>
-      <p class="small">Simulated devices from an earlier version are still in the list (marked DEMO). Remove them so
-        only the real network is shown.</p>
-      <form method="post" action="/settings/demo/remove" data-confirm="Remove all demo devices?">
-        <button class="btn btn-danger">Remove demo devices</button></form>
-    </div>
-    {% endif %}
 
     <form method="post" action="/settings/password" class="card stack">
       <h2>Change master password</h2>
