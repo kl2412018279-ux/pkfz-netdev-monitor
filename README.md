@@ -1,4 +1,4 @@
-# PKFZ Network Monitor
+# HFZ Network Monitor (fictional company) 
 
 A beginner-friendly tool for watching the network devices at Port Klang Free Zone: core and access
 switches, CCTV cameras, NVRs and DVRs. It tells you in plain language **what is broken, why, and what to do**,
