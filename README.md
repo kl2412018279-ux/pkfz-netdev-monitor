@@ -1,4 +1,4 @@
-# HFZ Network Monitor (fictional company) 
+# PKFZ Network Monitor 
 
 A beginner-friendly tool for watching the network devices at Port Klang Free Zone: core and access
 switches, CCTV cameras, NVRs and DVRs. It tells you in plain language **what is broken, why, and what to do**,
@@ -58,37 +58,7 @@ It runs on your own laptop, keeps all data on the laptop, and is only reachable 
   a guess of what each device is (like Zenmap, but guided). Add them with one click.
 - **Import/export** the device list as a CSV spreadsheet (Excel).
 
-## Using it on the real network
 
-Follow **[REAL-NETWORK-GUIDE.md](REAL-NETWORK-GUIDE.md)**: a step-by-step checklist from installing to
-adding switches, cameras, recorders, the draw.io drawing and email alerts.
-
-## Install and run on Windows
-
-1. Install **Python 3.11 or newer** from <https://www.python.org/downloads/>.
-   During installation, tick **"Add python.exe to PATH"**.
-2. Download this project (green **Code** button, then **Download ZIP**) and unzip it, e.g. to
-   `C:\pkfz-netdev-monitor`.
-3. Double-click **`run.bat`**. The first start installs what it needs (about a minute, needs internet).
-4. Your browser opens at <http://127.0.0.1:8470>. Create your **master password**. Write it down: if you
-   forget it, the saved passwords cannot be recovered.
-5. Add your logins, then import the device list (see [REAL-NETWORK-GUIDE.md](REAL-NETWORK-GUIDE.md)).
-
-Keep the black `run.bat` window open while monitoring; close it to stop.
-
-### Updating
-
-The app does not update itself. The easy way is to download it with Git once, then double-click
-**`update.bat`** whenever there is a new version.
-
-One-time setup:
-1. Install Git for Windows from <https://git-scm.com/download/win> (default options).
-2. In Command Prompt: `cd C:\` then `git clone https://github.com/kl2412018279-ux/pkfz-netdev-monitor.git`
-3. If you used a ZIP version before, copy its `data` folder into the new `C:\pkfz-netdev-monitor` folder
-   (this keeps your devices, logins and master password).
-
-Each update: close the `run.bat` window → double-click `update.bat` → start `run.bat` again.
-Your `data` folder is never touched by updates, and is never uploaded to GitHub.
 
 ### Adding the real network
 
@@ -137,14 +107,7 @@ work. When it isn't, every device shows as down.
 Everything is in the `data` folder next to `run.bat` (`monitor.db`). Back up that folder to keep your
 inventory. The passwords inside it are encrypted and unreadable without the master password.
 
-## For developers
 
-```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt      # Windows: .venv\Scripts\pip
-.venv/bin/python -m pytest      # includes a fake Huawei SSH switch and a fake Hikvision recorder
-.venv/bin/python run.py
-```
 
 Project layout:
 
